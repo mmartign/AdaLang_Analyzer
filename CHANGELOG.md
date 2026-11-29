@@ -18,6 +18,25 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   `Storage_Count` whatever the address size (RM 13.7.1). Pragmas that
   check nothing, `Style_Checks` and `Inspection_Point`, were not
   recognized as statements that cannot raise; they are now (`FP-198`).
+- With `-P`, a project that names its own run-time library
+  (`for Runtime ("Ada") use ...`) had `System`, `Interfaces` and `Ada`
+  units resolved against the toolchain's default run-time. A call of what
+  only the project's run-time declares, such as a kernel's
+  `System.Atomic_Operations.Atomic_Test_And_Set`, did not resolve, and the
+  checks at it were dropped with a "recoverable analysis failure ...
+  undetermined CallExpr kind" warning. The project's run-time sources now
+  come first in name resolution; they are still not analyzed (`FP-199`).
+- A unit that only preprocessing makes legal through `-gnateD` symbols,
+  with no `#if` in it (`Name : constant String := $Name;`), was found from
+  other units only when the analyzer was started in the unit's own
+  directory. It is now found from anywhere, and its constants have their
+  substituted values (`FP-200`).
+- `Wrong_Parameter_Mode` said "only read; use mode in" for an `in out`
+  parameter written only through its address or an access value to it:
+  an overlay `with Address => Param'Address` that a call writes, machine
+  code storing through `Param'Address`, or
+  `Atomic_Clear (Lock.Is_Locked'Address)`. Taking `'Address` or `'Access`
+  of the parameter or of a part of it now counts as a write (`FP-201`).
 
 ## [1.17.7] - 2026-11-28
 

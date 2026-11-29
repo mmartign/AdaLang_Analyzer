@@ -26,10 +26,11 @@ private package Adalang_Analyzer.Unit_Provider is
       Reader : Langkit_Support.File_Readers.File_Reader_Reference)
       return Libadalang.Analysis.Unit_Provider_Reference;
    --  A provider for the compilation units of those of Files that hold
-   --  preprocessor directives, read through Reader. Libadalang's own
-   --  provider over a list of files reads them as they stand and leaves
-   --  out the ones that do not parse, so the units of such a file could
-   --  not be found from another unit. A null reference when Reader is null
-   --  or no file holds a directive.
+   --  preprocessor directives or references to preprocessor symbols
+   --  ("$Name"), read through Reader. Libadalang's own provider over a
+   --  list of files reads them as they stand and leaves out the ones that
+   --  do not parse, so the units of such a file could not be found from
+   --  another unit, unless the analyzer was started in its directory. A
+   --  null reference when Reader is null or no file holds either.
 
 end Adalang_Analyzer.Unit_Provider;

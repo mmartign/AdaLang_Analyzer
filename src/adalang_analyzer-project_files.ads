@@ -55,6 +55,14 @@ package Adalang_Analyzer.Project_Files is
    --  analyzed sources that denote entities of an imported project can be
    --  resolved. A source whose file name Files already holds is not added.
 
+   function Unit_Lookup_Sources
+     (Files : File_Name_Vectors.Vector) return File_Name_Vectors.Vector;
+   --  Lookup_Sources (Files) followed by the Ada sources of the run-time
+   --  library a loaded project names with a Runtime attribute, a source
+   --  whose file name is already there aside: the sources the units of the
+   --  run are looked up among, before the default run-time "gnatls -v"
+   --  reports. Without a Runtime attribute, the same as Lookup_Sources.
+
    function Source_Reader
      return Langkit_Support.File_Readers.File_Reader_Reference;
    --  A file reader that applies the preprocessing the loaded projects ask

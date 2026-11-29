@@ -1775,10 +1775,11 @@ package body Adalang_Analyzer.CLI is
       --  Both the -P and project-less paths resolve with'd units (Interfaces,
       --  Ada.*, System, ...) through Libadalang.Unit_Files.Default_Provider,
       --  which in turn asks GNATCOLL.Projects to run "gnatls -v" to locate
-      --  the default runtime's predefined source path; -P only contributes
-      --  the project's own source list; it does not feed the project's
-      --  runtime into this lookup. Without a "gnatls" on PATH, that lookup
-      --  finds nothing, so any with'd runtime package is entirely
+      --  the default runtime's predefined source path; -P contributes the
+      --  project's own source list, and the sources of a runtime the
+      --  project names with a Runtime attribute, which come first (see
+      --  Project_Files.Unit_Lookup_Sources). Without a "gnatls" on PATH,
+      --  that lookup finds nothing, so any with'd runtime package is entirely
       --  unresolved -- which reliably (not just occasionally) trips a
       --  Libadalang defect deep in privacy/type resolution for subtypes of
       --  such packages (see known_analysis_issues.tsv, FP-029), silently
@@ -1908,7 +1909,8 @@ package body Adalang_Analyzer.CLI is
       --  resolves. They are not analyzed themselves.
       declare
          Lookup_Files : constant File_Name_Vectors.Vector :=
-           Adalang_Analyzer.Project_Files.Lookup_Sources (Files_To_Process);
+           Adalang_Analyzer.Project_Files.Unit_Lookup_Sources
+             (Files_To_Process);
          Input_Files  : GNATCOLL.VFS.File_Array
            (File_Name_Vectors.First_Index (Lookup_Files) ..
               File_Name_Vectors.Last_Index (Lookup_Files));

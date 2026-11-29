@@ -777,6 +777,43 @@ package body Adalang_Analyzer.Checks.Declarations is
          return True;
    end Loop_Element_Written;
 
+   --  Whether Node is the address of, or an access value to, Param or a
+   --  part of it ("Lock.Is_Locked'Address",
+   --  "Item.Owner'Unchecked_Access"): what it is given can write Param
+   --  without naming it, as "Atomic_Clear (Lock.Is_Locked'Address,
+   --  Mem_Release);" does, an intrinsic whose formal is an in
+   --  System.Address (Ironclad's Synchronization.Release, FP-201). Only
+   --  the object the prefix denotes counts: in "Data (Slot)'Address", Slot
+   --  is read.
+   function Is_Parameter_Reference_Given
+     (Node  : Libadalang.Analysis.Ada_Node'Class;
+      Param : Libadalang.Analysis.Param_Spec;
+      Name  : String) return Boolean
+   is (Node.Kind = Libadalang.Common.Ada_Attribute_Ref
+       and then Canonical_Text (Node.As_Attribute_Ref.F_Attribute) in
+         "address" | "access" | "unchecked_access" | "unrestricted_access"
+       and then Write_Target_Contains_Parameter
+         (Node.As_Attribute_Ref.F_Prefix, Param, Name));
+
+   --  Whether Node or a node under it is such an attribute reference.
+   function Gives_Away_Parameter
+     (Node  : Libadalang.Analysis.Ada_Node'Class;
+      Param : Libadalang.Analysis.Param_Spec;
+      Name  : String) return Boolean is
+   begin
+      if Libadalang.Analysis.Is_Null (Node) then
+         return False;
+      elsif Is_Parameter_Reference_Given (Node, Param, Name) then
+         return True;
+      end if;
+      for I in 1 .. Node.Children_Count loop
+         if Gives_Away_Parameter (Node.Child (I), Param, Name) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Gives_Away_Parameter;
+
    function Parameter_Is_Written
      (Node  : Libadalang.Analysis.Ada_Node'Class;
       Param : Libadalang.Analysis.Param_Spec;
@@ -812,14 +849,17 @@ package body Adalang_Analyzer.Checks.Declarations is
            or else
              (Node.Parent.Kind = Libadalang.Common.Ada_Call_Stmt
               and then Contains_Parameter_Reference
-                (Node.As_Call_Expr.F_Name, Param, Name));
-      elsif Node.Kind = Libadalang.Common.Ada_For_Loop_Stmt
-        and then Node.As_For_Loop_Stmt.F_Spec.As_For_Loop_Spec.F_Loop_Type
-          .Kind = Libadalang.Common.Ada_Iter_Type_Of
-        and then Contains_Parameter_Reference
-          (Node.As_For_Loop_Stmt.F_Spec.As_For_Loop_Spec.F_Iter_Expr,
-           Param, Name)
-        and then Loop_Element_Written (Node.As_For_Loop_Stmt)
+                (Node.As_Call_Expr.F_Name, Param, Name))
+           or else Gives_Away_Parameter
+             (Node.As_Call_Expr.F_Suffix, Param, Name);
+      elsif (Node.Kind = Libadalang.Common.Ada_For_Loop_Stmt
+             and then Node.As_For_Loop_Stmt.F_Spec.As_For_Loop_Spec
+                        .F_Loop_Type.Kind = Libadalang.Common.Ada_Iter_Type_Of
+             and then Contains_Parameter_Reference
+               (Node.As_For_Loop_Stmt.F_Spec.As_For_Loop_Spec.F_Iter_Expr,
+                Param, Name)
+             and then Loop_Element_Written (Node.As_For_Loop_Stmt))
+        or else Is_Parameter_Reference_Given (Node, Param, Name)
       then
          return True;
       elsif Node.Kind = Libadalang.Common.Ada_Call_Stmt

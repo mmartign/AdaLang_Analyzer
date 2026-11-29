@@ -42,6 +42,7 @@ with Adalang_Analyzer.Text_Utils;
 package body Adalang_Analyzer.Project_Files is
 
    use type GPR2.Language_Id;
+   use type GPR2.Optional_Name_Type;
 
    package PRA renames GPR2.Project.Registry.Attribute;
 
@@ -49,6 +50,10 @@ package body Adalang_Analyzer.Project_Files is
    --  on.
    SPARK_Sources : File_Name_Vectors.Vector;
    Import_Sources : File_Name_Vectors.Vector;
+
+   --  The Ada sources of the run-time library a loaded project names with
+   --  a Runtime attribute, for Unit_Lookup_Sources.
+   Runtime_Sources : File_Name_Vectors.Vector;
 
    --  The preprocessing the loaded projects ask for, if any.
    Preprocessor : Langkit_Support.File_Readers.File_Reader_Reference;
@@ -202,6 +207,30 @@ package body Adalang_Analyzer.Project_Files is
       return Result;
    end Lookup_Sources;
 
+   function Unit_Lookup_Sources
+     (Files : File_Name_Vectors.Vector) return File_Name_Vectors.Vector
+   is
+      package Name_Sets is new Ada.Containers.Indefinite_Hashed_Sets
+        (Element_Type        => String,
+         Hash                => Ada.Strings.Hash,
+         Equivalent_Elements => "=");
+
+      Known  : Name_Sets.Set;
+      Result : File_Name_Vectors.Vector := Lookup_Sources (Files);
+   begin
+      for F of Result loop
+         Known.Include (Ada.Directories.Simple_Name (F));
+      end loop;
+
+      for F of Runtime_Sources loop
+         if not Known.Contains (Ada.Directories.Simple_Name (F)) then
+            Known.Include (Ada.Directories.Simple_Name (F));
+            File_Name_Vectors.Append (Result, F);
+         end if;
+      end loop;
+      return Result;
+   end Unit_Lookup_Sources;
+
    function Vector_Contains
      (Items : File_Name_Vectors.Vector; Item : String) return Boolean is
    begin
@@ -337,7 +366,8 @@ package body Adalang_Analyzer.Project_Files is
       end loop;
 
       --  The run-time is asked for because Libadalang wants it to read the
-      --  preprocessing switches; its sources are not analyzed.
+      --  preprocessing switches, and for the sources of one the project
+      --  names; its sources are not analyzed.
       if not Tree.Load
                (Options,
                 With_Runtime         => True,
@@ -389,6 +419,27 @@ package body Adalang_Analyzer.Project_Files is
             end loop;
          end if;
       end loop;
+
+      --  A run-time the project names with a Runtime attribute (a path, or
+      --  a run-time of the toolchain such as light-tasking-stm32f4) is not
+      --  the one "gnatls -v" reports, which the fallback provider reads:
+      --  its units resolve against its own sources, so that a call of
+      --  System.Atomic_Operations.Atomic_Test_And_Set or of an
+      --  Interfaces.C.Strings.Strlen taking an address, which that
+      --  run-time declares and the native one does not, resolves.
+      if Tree.Runtime (GPR2.Ada_Language) /= ""
+        and then Tree.Has_Runtime_Project
+      then
+         for Src of Tree.Runtime_Project.Sources loop
+            if Src.Language = GPR2.Ada_Language then
+               File_Name_Vectors.Append
+                 (Runtime_Sources, String (Src.Path_Name.Value));
+            end if;
+         end loop;
+         Config.Log_Verbose
+           ("Run-time " & String (Tree.Runtime (GPR2.Ada_Language)) & ":" &
+            Runtime_Sources.Length'Image & " sources for name resolution");
+      end if;
 
       Note_Preprocessing (Tree);
       Note_Charset (Tree);

@@ -291,7 +291,12 @@ package body Adalang_Analyzer.Unit_Provider is
       Provider.Locations.Clear;
    end Release;
 
-   --  True when a line of the file starts, after blanks, with '#'.
+   --  True when a line of the file starts, after blanks, with '#', or
+   --  holds a '$' ahead of any "--": a preprocessor directive, or the
+   --  reference to a symbol of "-gnateDName=Value" that preprocessing
+   --  substitutes ("Name : constant String := $Name;"). A file that holds
+   --  either does not parse as it stands. A '$' in a string literal is
+   --  taken too: the file is then indexed for nothing, as it parses.
    function Has_Directive (Filename : String) return Boolean is
       File  : Ada.Text_IO.File_Type;
       Found : Boolean := False;
@@ -306,6 +311,13 @@ package body Adalang_Analyzer.Unit_Provider is
                   Found := True;
                end if;
                exit when Char /= ' ' and then Char /= ASCII.HT;
+            end loop;
+            for Index in Line'Range loop
+               exit when Index < Line'Last
+                 and then Line (Index .. Index + 1) = "--";
+               if Line (Index) = '$' then
+                  Found := True;
+               end if;
             end loop;
          end;
       end loop;
