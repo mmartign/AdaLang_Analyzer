@@ -4457,6 +4457,24 @@ if any("/rts/" in item["file"]
     sys.exit("FP-199: a source of the run-time library was analyzed")
 PY
 
+#  FP-202: the same run-time declares System.Address_To_Access_Conversions
+#  with no Global aspect, as Ironclad's does; in a subprogram that takes an
+#  address, a call of To_Pointer or To_Address discarded what was known of
+#  every object, and the inputs of a SPARK subprogram without a Global
+#  aspect whose body calls one through another (Registry.Is_Empty) were not
+#  worked out. RM 13.7.2 has them change nothing, whatever the run-time
+#  says; a write through the access value To_Pointer gives still changes
+#  what it designates, and a To_Pointer that is not the language's
+#  (Conversions) still has effects that are not known.
+must_prove "$fp199" initialization-check Blocks_Seen flow-analysis \
+  'FP-202: the call of To_Pointer'
+must_prove "$fp199" initialization-check Headers_Seen flow-analysis \
+  'FP-202: the call of To_Address'
+must_prove "$fp199" initialization-check Table flow-analysis \
+  'FP-202: the inputs of a body calling To_Pointer'
+must_not_prove "$fp199" division-by-zero '(Local - 1)' FP-202
+must_not_prove "$fp199" initialization-check Others_Seen FP-202
+
 #  FP-200: a unit that only preprocessing makes legal, by symbols of
 #  -gnateD and no directive (Ironclad's config.ads), was found from another
 #  unit only when the analyzer ran in its directory; run from elsewhere, a

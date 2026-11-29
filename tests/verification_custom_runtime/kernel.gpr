@@ -1,6 +1,7 @@
 --  A project that names its own run-time library, whose
---  System.Atomic_Operations declares what the toolchain's does not (FP-199).
---  See run_verification.sh.
+--  System.Atomic_Operations declares what the toolchain's does not (FP-199)
+--  and whose System.Address_To_Access_Conversions has no Global aspect
+--  (FP-202). See run_verification.sh.
 project Kernel is
    for Source_Dirs use ("src");
    for Object_Dir use "obj";

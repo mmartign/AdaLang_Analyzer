@@ -1198,6 +1198,10 @@ package body Adalang_Analyzer.Flow_Contracts is
                         Name & " is a generic formal subprogram with no " &
                         "Global aspect");
                   end if;
+               elsif Flow_Interp.Address_Access_Conversion (Decl) then
+                  --  To_Pointer or To_Address, which touch nothing whatever
+                  --  the run-time library says (RM 13.7.2, FP-202).
+                  return Result;
                elsif Is_Pure_Unit (Decl) then
                   --  A subprogram of a pure unit has no state to touch, as
                   --  far as Ada objects go: machine code still reads and

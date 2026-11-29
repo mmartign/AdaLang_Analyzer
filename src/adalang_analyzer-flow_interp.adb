@@ -1741,6 +1741,31 @@ package body Adalang_Analyzer.Flow_Interp is
          return False;
    end In_Pure_Unit;
 
+   function Address_Access_Conversion
+     (Decl : Libadalang.Analysis.Basic_Decl'Class) return Boolean
+   is
+      Top : constant Libadalang.Analysis.Basic_Decl :=
+        Decl.P_Top_Level_Decl (Decl.Unit);
+   begin
+      return Decl.Kind = Libadalang.Common.Ada_Subp_Decl
+        and then Decl.As_Subp_Decl.F_Subp_Spec.F_Subp_Kind.Kind =
+          Libadalang.Common.Ada_Subp_Kind_Function
+        and then Ada_Text.Canonical_Text (Decl.P_Defining_Name) in
+          "to_pointer" | "to_address"
+        and then not Libadalang.Analysis.Is_Null (Top)
+        and then Top.Kind = Libadalang.Common.Ada_Generic_Package_Decl
+        and then Ada_Text.Canonical_Text (Top.P_Defining_Name) =
+          "system.address_to_access_conversions"
+        --  Declared in the visible part of the generic package itself.
+        and then Decl.Parent.Parent.Kind = Libadalang.Common.Ada_Public_Part
+        and then Decl.Parent.Parent.Parent =
+          Libadalang.Analysis.Ada_Node
+            (Top.As_Generic_Package_Decl.F_Package_Decl);
+   exception
+      when others =>
+         return False;
+   end Address_Access_Conversion;
+
    --  The explicit SPARK_Mode Decl is under, if any: its own, that of
    --  what it is declared in, or that of its unit or project.
    function Explicit_SPARK_Mode
@@ -2555,8 +2580,9 @@ package body Adalang_Analyzer.Flow_Interp is
    end Side_Effect_Free_SPARK;
 
    --  True when Decl is a function that the language or its own unit says
-   --  has no side effects: one declared in a Pure unit, or one that is
-   --  SPARK code without the Side_Effects aspect.
+   --  has no side effects: one declared in a Pure unit, one that is SPARK
+   --  code without the Side_Effects aspect, or a conversion between an
+   --  address and an access value (Address_Access_Conversion).
    function Function_Declared_Pure
      (Decl : Libadalang.Analysis.Basic_Decl) return Boolean
    is
@@ -2568,15 +2594,18 @@ package body Adalang_Analyzer.Flow_Interp is
       then
          return False;
       end if;
-      return In_Pure_Unit (Decl) or else Side_Effect_Free_SPARK (Decl);
+      return In_Pure_Unit (Decl)
+        or else Side_Effect_Free_SPARK (Decl)
+        or else Address_Access_Conversion (Decl);
    exception
       when others =>
          return False;
    end Function_Declared_Pure;
 
-   --  True when Call is to a literal, a predefined operation or a
-   --  function that is SPARK code: what is taken to leave
-   --  every object as it is, those reached through access values too.
+   --  True when Call is to a literal, a predefined operation, a function
+   --  that is SPARK code or a conversion between an address and an access
+   --  value (Address_Access_Conversion): what is taken to leave every
+   --  object as it is, those reached through access values too.
    function Leaves_Everything_Alone
      (Call : Libadalang.Analysis.Name'Class) return Boolean
    is
@@ -2588,7 +2617,8 @@ package body Adalang_Analyzer.Flow_Interp is
           (Decl.Kind in Libadalang.Common.Ada_Enum_Literal_Decl
                       | Libadalang.Common.Ada_Synthetic_Char_Enum_Lit
                       | Libadalang.Common.Ada_Synthetic_Subp_Decl
-           or else Side_Effect_Free_SPARK (Decl));
+           or else Side_Effect_Free_SPARK (Decl)
+           or else Address_Access_Conversion (Decl));
    exception
       when others =>
          return False;
@@ -14716,7 +14746,10 @@ package body Adalang_Analyzer.Flow_Interp is
             elsif Has_Aspect (Decl, "Global") then
                return not Libadalang.Analysis.Is_Null (Global_Outputs (Decl));
             end if;
-            if In_Pure_Unit (Decl) or else Side_Effect_Free_SPARK (Decl) then
+            if In_Pure_Unit (Decl)
+              or else Side_Effect_Free_SPARK (Decl)
+              or else Address_Access_Conversion (Decl)
+            then
                return False;
             end if;
             Body_Effect (Decl, Depth + 1, Body_Changes_State);

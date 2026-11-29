@@ -85,4 +85,15 @@ package Adalang_Analyzer.Flow_Interp is
    --  made of, or on the subprogram of a parameter, which names the
    --  parameters it is for. Not a state abstraction.
 
+   function Address_Access_Conversion
+     (Decl : Libadalang.Analysis.Basic_Decl'Class) return Boolean;
+   --  True when Decl is To_Pointer or To_Address of an instance of
+   --  System.Address_To_Access_Conversions: conversions between an address
+   --  and an access value, which change nothing and read no object (RM
+   --  13.7.2), whatever the run-time library declares them with. GNAT's
+   --  gives To_Pointer alone Global => null; a kernel's own run-time may
+   --  give neither a Global aspect (Ironclad, FP-202). What is written
+   --  through the access value To_Pointer returns is a dereference, not an
+   --  effect of the call.
+
 end Adalang_Analyzer.Flow_Interp;

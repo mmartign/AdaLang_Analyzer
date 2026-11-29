@@ -37,6 +37,15 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   code storing through `Param'Address`, or
   `Atomic_Clear (Lock.Is_Locked'Address)`. Taking `'Address` or `'Access`
   of the parameter or of a part of it now counts as a write (`FP-201`).
+- Under `--verify`, a call of `To_Pointer` or `To_Address` of an instance
+  of `System.Address_To_Access_Conversions` discarded what was known of
+  every object, in a subprogram that takes an address, when the run-time
+  library declares them without a `Global` aspect, as a kernel's own
+  run-time may (Ironclad's; GNAT's gives `To_Address` none), and the
+  inputs of a SPARK subprogram without a `Global` aspect whose body called
+  one were not worked out. They change nothing (RM 13.7.2), and are now
+  taken so; a write through the access value `To_Pointer` gives is still a
+  write of what it designates (`FP-202`).
 
 ## [1.17.7] - 2026-11-28
 
