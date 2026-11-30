@@ -5,7 +5,33 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.17.8] - 2026-11-30
+
+More of what the Ironclad kernel showed: a project's own run-time library
+is now used to resolve names, so calls of what only that run-time declares
+are analyzed, and the false findings that this and the run-time's own
+declarations brought out are fixed.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-11-30), every obligation has the verdict it had with 1.17.7, so the
+gap ledger stays at `--verify` proving 12,038 of the 15,043 checks
+GNATprove proves (80.0%). `Wrong_Parameter_Mode` goes from 44 findings to
+36 under `--recommended` (6 in gnatcoll-core, one each in
+Ada_Drivers_Library and AWS), and no other finding changes. One of the
+gnatcoll-core ones was right (an address given to a C function that takes
+a const pointer) and is no longer given. The SPARK testsuite, the five
+lanes with GNATprove's log and coreboot's libgfxinit and libhwbase give
+what 1.17.7 gave; of the other repositories we sweep, 17
+`Wrong_Parameter_Mode` findings go (GWindows and GNATCOM 11, GLOBE_3D 3,
+Engine_3D 2, LEA 1), all false but one of Engine_3D's (the address of a
+designated object). On Ironclad, which names its own
+run-time, `--verify` has 294 fewer `Unsupported` obligations on x86_64
+and 234 on riscv64 and proves 188 and 163 more; on x86_64, 5 overflow
+checks of `Get_Julian_Day` that 1.17.7 proved are left unproved, as their
+operands now have the run-time's `Integer_64`, a declared range type whose
+base range `--verify` does not use yet. Per configuration, 1 false
+`Uninitialized_Output`, 1 `Unused_With_Clause` and 5 `Wrong_Parameter_Mode`
+on x86_64 (4 on riscv64) go; both real defects are still reported.
 
 ### Fixed
 
