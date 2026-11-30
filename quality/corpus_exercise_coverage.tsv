@@ -12,7 +12,7 @@ No_Unchecked_Access	yes	automotive,spark,verify	10	120	21
 Floating_Equality	yes	automotive,spark,verify	10	116	10
 Magic_Number	yes	automotive	2	1562	166
 Unused_Parameter	yes	recommended	4	82	8
-Wrong_Parameter_Mode	yes	recommended	4	44	31
+Wrong_Parameter_Mode	yes	recommended	4	36	27
 Dead_Store	yes	automotive,recommended,spark,verify	10	466	61
 Overwritten_Assignment	yes	automotive,recommended,spark,verify	10	4	2
 Shadowed_Declaration	yes	automotive	2	486	60
