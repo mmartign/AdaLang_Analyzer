@@ -8305,9 +8305,39 @@ package body Adalang_Analyzer.Flow_Interp is
       --  the latter's own visible "range" is a meaningless placeholder.
       Immediate_Base : constant Libadalang.Analysis.Base_Type_Decl :=
         Typ.P_Base_Type (Node);
+      --  A formal type of an instance pass, or a subtype of it that adds
+      --  no constraint, has the base range of its actual: the range of the
+      --  actual subtype is not one (RecordFlux's Index, whose actual is
+      --  "new Length range 1 .. Length'Last", has Integer's).
+      Actual : constant Libadalang.Analysis.Base_Type_Decl :=
+        Bound_Type (Typ);
    begin
-      if not Libadalang.Analysis.Is_Null (Immediate_Base) then
-         return Type_Range (Typ.P_Root_Type (Node), State);
+      if not Libadalang.Analysis.Is_Null (Actual) then
+         return Overflow_Base_Range (Actual, Node, State);
+      elsif not Libadalang.Analysis.Is_Null (Immediate_Base) then
+         declare
+            Root : constant Libadalang.Analysis.Base_Type_Decl :=
+              Typ.P_Root_Type (Node);
+         begin
+            --  A root declared "range L .. H" outside Standard has the base
+            --  range the compiler chooses, which its declared range is not:
+            --  a type derived from it has that base range, of which nothing
+            --  is known here, as of the root's own (FP-203). The predefined
+            --  types of Standard have their base range as their range.
+            if Root.Kind in Libadalang.Common.Ada_Type_Decl
+              and then not Libadalang.Analysis.Is_Null
+                             (Root.As_Type_Decl.F_Type_Def)
+              and then Root.As_Type_Decl.F_Type_Def.Kind =
+                Libadalang.Common.Ada_Signed_Int_Type_Def
+              and then Ada.Strings.Fixed.Head
+                (Langkit_Support.Text.To_UTF8
+                   (Root.P_Canonical_Fully_Qualified_Name), 9) /=
+                "standard."
+            then
+               return Unknown_Range;
+            end if;
+            return Type_Range (Root, State);
+         end;
       end if;
 
       --  Not a derived type, but Typ's own declared range can still be a
@@ -8341,6 +8371,19 @@ package body Adalang_Analyzer.Flow_Interp is
    --  it may still be within the base range: it says nothing of a failure.
    function Guaranteed_Base_Range
      (Typ : Libadalang.Analysis.Base_Type_Decl) return Abstract_Range;
+
+   --  With GNAT (Config.GNAT_Compiled), the base range GNAT chooses for an
+   --  integer type declared "range L .. H": the smallest of the 8, 16, 32
+   --  and 64-bit ranges that holds the guaranteed part. Unknown_Range
+   --  otherwise, and for Libadalang's universal and root types, whose
+   --  declared range is a placeholder (an 8-bit base for "M'Length * 8"
+   --  would find a wrong overflow). A result within it does not overflow,
+   --  as a result within any known base range does; a result outside it
+   --  is not said to overflow: the compiler, its switches and the
+   --  permission of RM 4.5 (10) are assumptions there, not knowledge.
+   function GNAT_Base_Range
+     (Typ  : Libadalang.Analysis.Base_Type_Decl;
+      Node : Libadalang.Analysis.Ada_Node'Class) return Abstract_Range;
 
    --  True unless an operand of Node is itself an arithmetic operation
    --  whose result is not known to be within Bounds: by the abstract
@@ -8409,9 +8452,14 @@ package body Adalang_Analyzer.Flow_Interp is
          then
             Bounds := Type_Range (Expr_Type, State);
          end if;
-         --  A result within the part of the base range the language
-         --  guarantees does not overflow, whatever the compiler chose.
+         --  A result within the base range GNAT chooses does not overflow
+         --  with GNAT; within the part of it the language guarantees, it
+         --  does not whatever the compiler chose.
          if not Bounds.Has_Low and then not Bounds.Has_High then
+            Bounds := GNAT_Base_Range (Expr_Type, Node);
+            if Bounds.Has_Low and then Bounds.Has_High then
+               return Definitely_Inside_Range (Node, Bounds, State);
+            end if;
             Bounds := Guaranteed_Base_Range (Expr_Type);
             return Definitely_Inside_Range (Node, Bounds, State)
               and then Operands_Within (Node, Bounds, State);
@@ -8843,6 +8891,40 @@ package body Adalang_Analyzer.Flow_Interp is
    function Guaranteed_Base_Range
      (Typ : Libadalang.Analysis.Base_Type_Decl) return Abstract_Range
    is (Least_Base_Range (Typ));
+
+   function GNAT_Base_Range
+     (Typ  : Libadalang.Analysis.Base_Type_Decl;
+      Node : Libadalang.Analysis.Ada_Node'Class) return Abstract_Range
+   is
+      Least : Abstract_Range;
+   begin
+      if not GNAT_Compiled
+        or else Libadalang.Analysis.Is_Null (Typ)
+        or else Is_Universal_Numeric (Typ)
+        or else Is_Universal_Numeric (Typ.P_Root_Type (Node))
+      then
+         return Unknown_Range;
+      end if;
+      Least := Least_Base_Range (Typ);
+      if not Least.Has_Low or else not Least.Has_High then
+         return Unknown_Range;
+      end if;
+      for Bits in 1 .. 3 loop
+         declare
+            Last : constant Long_Long_Integer := 2 ** (2 ** (Bits + 2) - 1);
+         begin
+            if Least.Low >= -Last and then Least.High <= Last - 1 then
+               return (Has_Low  => True, Low  => -Last,
+                       Has_High => True, High => Last - 1);
+            end if;
+         end;
+      end loop;
+      return (Has_Low  => True, Low  => Long_Long_Integer'First,
+              Has_High => True, High => Long_Long_Integer'Last);
+   exception
+      when others =>
+         return Unknown_Range;
+   end GNAT_Base_Range;
 
    --  The number of dimensions of the array type Typ, and zero when it is
    --  not one.
@@ -10627,12 +10709,17 @@ package body Adalang_Analyzer.Flow_Interp is
                      Name : constant String := Langkit_Support.Text.To_UTF8
                        (Expr_Type.P_Canonical_Fully_Qualified_Name);
                      Guaranteed : Boolean := False;
+                     Assumed    : Boolean := False;
                   begin
                      if not Bounds.Has_Low
                        and then not Bounds.Has_High
                        and then Name = "standard.integer"
                      then
                         Bounds := Type_Range (Expr_Type, State);
+                     end if;
+                     if not Bounds.Has_Low and then not Bounds.Has_High then
+                        Bounds := GNAT_Base_Range (Expr_Type, Node);
+                        Assumed := Bounds.Has_Low and then Bounds.Has_High;
                      end if;
                      if not Bounds.Has_Low and then not Bounds.Has_High then
                         Bounds := Guaranteed_Base_Range (Expr_Type);
@@ -10643,11 +10730,13 @@ package body Adalang_Analyzer.Flow_Interp is
                         Decided : constant VC.VC_Outcome :=
                           VC.Decide_Bounds
                             (Node.As_Expr, Bounds, State, Symbols);
-                        --  Outside what the language guarantees is not
-                        --  outside the base range.
-                        --  An operand that is an operation is within it too,
-                        --  as the state knows it or, where the result was
-                        --  proved, as the solvers prove it.
+                        --  Outside what the language guarantees, or the
+                        --  base range GNAT is assumed to choose, is not
+                        --  known to be outside the base range.
+                        --  An operand that is an operation is within the
+                        --  guaranteed part too, as the state knows it or,
+                        --  where the result was proved, as the solvers prove
+                        --  it.
                         function Operand_Proved_Within
                           (Operand : Libadalang.Analysis.Expr'Class)
                            return Boolean
@@ -10657,12 +10746,15 @@ package body Adalang_Analyzer.Flow_Interp is
                                        .Result = VC.VC_Proved);
 
                         Outcome : constant VC.VC_Outcome :=
-                          (if Guaranteed
-                             and then
-                               (Decided.Result = VC.VC_Refuted
-                                or else not Operands_Within
-                                              (Node.As_Expr, Bounds, State,
-                                               Operand_Proved_Within'Access))
+                          (if (Assumed
+                               and then Decided.Result = VC.VC_Refuted)
+                             or else
+                               (Guaranteed
+                                and then
+                                  (Decided.Result = VC.VC_Refuted
+                                   or else not Operands_Within
+                                                 (Node.As_Expr, Bounds, State,
+                                                  Operand_Proved_Within'Access)))
                            then VC.Unknown_Outcome
                            else Decided);
                      begin
@@ -13650,6 +13742,9 @@ package body Adalang_Analyzer.Flow_Interp is
               and then Name = "standard.integer"
             then
                Bounds := Type_Range (Expr_Type, State);
+            end if;
+            if not Bounds.Has_Low and then not Bounds.Has_High then
+               Bounds := GNAT_Base_Range (Expr_Type, Node);
             end if;
             if not Bounds.Has_Low and then not Bounds.Has_High then
                Bounds := Guaranteed_Base_Range (Expr_Type);

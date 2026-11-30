@@ -52,12 +52,13 @@ package body Verification_Mutation_Array_Bounds with SPARK_Mode => On is
       pragma Assert (Data'First >= 0);
    end Null_First;
 
-   --  Up to 2000, which is outside what the language guarantees of the
-   --  base range of Wide and may well be inside what the compiler chose:
-   --  not known to be safe, and not known to fail.
+   --  Up to 1_000_000, which is outside what the language guarantees of
+   --  the base range of Wide and the base range GNAT chooses for it (16
+   --  bits), and may well be inside what another compiler chose: not known
+   --  to be safe, and not known to fail.
    procedure Sum (Left, Right : Wide; R : out Integer) is
    begin
-      R := Integer (Left + Right);
+      R := Integer (Left * Right);
    end Sum;
 
 end Verification_Mutation_Array_Bounds;

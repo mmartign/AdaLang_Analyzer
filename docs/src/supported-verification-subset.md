@@ -75,12 +75,19 @@ the section it links to has the whole of its proof basis and boundary.
 ### Integer overflow
 
 **Proof basis.** Operation base-type range; otherwise scalar bounds VC. For
-a type declared `range L .. H`, whose base range the compiler chooses, the
-part of it that the language guarantees (RM 3.5.4 (9)): a result within it
-does not overflow, provided each operand that is itself an operation is
-within it too, as the state knows it or, where the result was proved, as
-the solvers prove it; a result outside it is `Unproved`, never a
-`Definite_Error`.
+a type declared `range L .. H`, or derived from one, whose base range the
+compiler chooses: with
+GNAT (a GNAT project, or files named on the command line), the base range
+GNAT chooses, the smallest of the 8, 16, 32 and 64-bit ranges that holds
+the part of it the language guarantees (RM 3.5.4 (9)); with an ObjectAda
+project, that guaranteed part, a result within it not overflowing provided
+each operand that is itself an operation is within it too, as the state
+knows it or, where the result was proved, as the solvers prove it. Either
+way a result outside it is `Unproved`, never a `Definite_Error`: the
+compiler, its switches and RM 4.5 (10) may let it be computed. The
+universal and root types keep the guaranteed part of their declared range.
+In an instance, a generic formal integer type has the base range of the
+type of its actual, not the range of the actual subtype.
 
 **Boundary.** Integer `+`, `-`, `*`, `/`, and selected power checks.
 

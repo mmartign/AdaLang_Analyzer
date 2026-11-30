@@ -41,6 +41,14 @@ package Adalang_Analyzer.Config is
    --  Enables the bounded CFG/fixed-point verifier. This is intentionally
    --  separate from --spark, which remains a readiness/finding preset.
 
+   GNAT_Compiled : Boolean := True;
+   --  The sources are compiled by GNAT: those of GNAT projects (*.gpr) and
+   --  files named on the command line. False when the run reads an
+   --  ObjectAda project (*.prj). With GNAT, verification takes the base
+   --  range of an integer type declared "range L .. H" to be the one GNAT
+   --  chooses, to prove that a result does not overflow; never to find
+   --  that one does.
+
    Verbose_Mode : Boolean := False;
    Quiet_Mode   : Boolean := False;
    Default_Complexity_Threshold  : constant Positive := 10;

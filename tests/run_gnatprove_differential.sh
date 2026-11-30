@@ -968,9 +968,12 @@ print(f"static constants: {proved} checks proved here, none refused by "
 PYTHON
 
 #  The instance-pass fixture: no check of a generic unit the instance
-#  passes prove here is on a line where GNATprove finds a check might fail
-#  in an instance, and it finds the division and the range check of
-#  Verification_Generic_Narrow might, which are not proved here.
+#  passes prove here is one GNATprove finds might fail in an instance (a
+#  check of the same kind on the same line; of any kind, where the message
+#  names no kind known here), and it finds the division and the range check
+#  of Verification_Generic_Narrow might, which are not proved here. The
+#  overflow check of C + 1 there is proved: GNATprove has none, the result
+#  being within the base range of Tiny.
 instances_results=$(mktemp "${TMPDIR:-/tmp}/adalang-gnatprove-diff-instances.XXXXXX")
 instances_log=$(mktemp "${TMPDIR:-/tmp}/gnatprove-diff-instances.XXXXXX")
 trap 'rm -f "$results" "$gnatprove_log" "$broken_results" "$broken_gnatprove_log" "$flow_log" "$flow_broken_log" "$pair_results" "$pair_log" "$deps_results" "$deps_log" "$pairs_results" "$pairs_log" "$bounds_results" "$bounds_log" "$clamp_results" "$clamp_log" "$standing_results" "$standing_log" "$elements_results" "$elements_log" "$constants_results" "$constants_log" "$instances_results" "$instances_log"' \
@@ -1010,16 +1013,21 @@ def fail(message):
     sys.exit(1)
 
 
+gnatprove_kinds = {"divide by zero": "division-by-zero",
+                   "range check": "range-check",
+                   "overflow check": "integer-overflow",
+                   "index check": "index-check"}
 refused = set()
 for line in log:
     found = re.match(
         r"(verification_generic_\w+(?:-\w+)?\.adb):(\d+):\d+: "
-        r"(?:low|medium|high): .* might fail", line)
+        r"(?:low|medium|high): (.*?) might fail", line)
     if found:
-        refused.add((found.group(1), int(found.group(2))))
+        refused.add((found.group(1), int(found.group(2)),
+                     gnatprove_kinds.get(found.group(3))))
 
-expected = {("verification_generic_narrow.adb", 6),
-            ("verification_generic_narrow.adb", 11)}
+expected = {("verification_generic_narrow.adb", 6, "division-by-zero"),
+            ("verification_generic_narrow.adb", 11, "range-check")}
 if not expected <= refused:
     fail(f"instance passes: GNATprove refuses {sorted(refused)}, not "
          f"{sorted(expected)}")
@@ -1032,7 +1040,8 @@ for item in report["proofObligations"]:
         continue
     if item["status"] == "proved-safe" \
        and item["abstractState"].startswith("instances of the generic unit"):
-        if (name, item["line"]) in refused:
+        if (name, item["line"], item["kind"]) in refused \
+           or (name, item["line"], None) in refused:
             fail(f"{item['kind']} {item['operation']!r} at {name}:"
                  f"{item['line']} is proved here, GNATprove finds a check "
                  "there might fail")

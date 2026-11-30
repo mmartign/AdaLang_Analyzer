@@ -265,7 +265,7 @@ actual-bounds-unconstrained-result	tests/verification_mutation_array_bounds.adb	
 actual-bounds-unconstrained-formal	tests/verification_mutation_array_bounds.adb	precondition	Log (Passed)	unproved	nothing fixes the bounds of a formal of an unconstrained subtype
 array-last-plus-one	tests/verification_mutation_array_bounds.adb	integer-overflow	Data'Last + 1	unproved	the last bound of an array may be the last value of its index type
 null-array-first	tests/verification_mutation_array_bounds.adb	assertion	Data'First >= 0	unproved	the bounds of a null array are values of the index type, not of the index subtype
-guaranteed-base-range-passed	tests/verification_mutation_array_bounds.adb	integer-overflow	Left + Right	unproved	a result outside the guaranteed part of a base range is neither safe nor a failure
+guaranteed-base-range-passed	tests/verification_mutation_array_bounds.adb	integer-overflow	Left * Right	unproved	a result outside the base range GNAT chooses, and the part the language guarantees, is neither safe nor a failure
 if-expression-lower-bound	tests/verification_mutation_expression_forms.adb	precondition	Need_If (Flag, Low_Amount)	unproved	a conditional precondition holds only where each dependent expression its conditions can select does
 if-expression-one-branch	tests/verification_mutation_expression_forms.adb	assertion	Signed (Down, Fallen)	unproved	a conditional expression that holds on one side of its condition does not hold whatever the condition
 if-expression-first-value	tests/verification_mutation_expression_forms.adb	assertion	Sign (Signless) = 1	unproved	a conditional expression has the value of one of its dependent expressions, not of the first

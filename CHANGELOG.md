@@ -5,6 +5,41 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- With GNAT, `--verify` proves that an operation of an integer type
+  declared `range L .. H` does not overflow from the base range GNAT
+  chooses for the type: the smallest of the 8, 16, 32 and 64-bit ranges
+  that holds the declared range and its opposites. It used only that part
+  of the base range, which the language guarantees (RM 3.5.4 (9)), and
+  only where each operand that is an operation was within it too: `Last +
+  1` past the last value of such a type, or Ironclad's `(M - 14) / 12` on
+  its run-time's `Integer_64`, were left unproved where GNATprove proves
+  them. A result outside that base range is still `Unproved`, never an
+  error. The sources of an ObjectAda project keep the guaranteed part, as
+  ObjectAda chooses base ranges its own way, and so do Libadalang's
+  universal and root types, whose declared range is a placeholder
+  (`M'Length * 8`).
+- In an instance pass, a generic formal integer type, or a subtype of it
+  that adds no constraint, has the base range of its actual's type for
+  overflow checks; the range of the actual subtype was taken for it:
+  RecordFlux's `Last - First` on `Index`, whose actual is `new Length
+  range 1 .. Length'Last`, can be 0 and was not proved within `1 ..
+  Length'Last`; it has the base range of `Integer`.
+
+### Fixed
+
+- Under `--verify`, an operation of a type derived from a type declared
+  `range L .. H` (`type Level is new Reading`) was checked against the
+  declared range of that root as though it were the base range: a result
+  past it was a definite `Known_Overflow_Failure` (`L + 20` where `L` is
+  at least 990 and `Reading` is `range 0 .. 1000`), and one within it was
+  proved from a range narrower than the base. The type has the base range
+  the compiler chooses for its root, as the root itself has; the
+  predefined types of `Standard` keep theirs (FP-203).
+
 ## [1.17.8] - 2026-11-30
 
 More of what the Ironclad kernel showed: a project's own run-time library

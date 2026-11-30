@@ -184,6 +184,12 @@ package Adalang_Analyzer.Flow_Eval is
       return Libadalang.Analysis.Basic_Decl;
    --  The subprogram the pass gives the formal subprogram Formal, or
    --  No_Basic_Decl.
+   function Bound_Type
+     (Typ : Libadalang.Analysis.Base_Type_Decl'Class)
+      return Libadalang.Analysis.Base_Type_Decl;
+   --  The actual subtype the pass gives the formal type Typ, seen from its
+   --  generic unit, directly or through subtypes of it that add no
+   --  constraint; No_Base_Type_Decl if none.
    procedure Clear_Formal_Bindings;
    function Formal_Bindings_Image return String;
    --  The formals given a value or an instance, and what, in an order of

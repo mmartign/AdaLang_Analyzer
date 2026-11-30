@@ -133,7 +133,7 @@ package body H08 with SPARK_Mode is
    begin
       Y := X + X - X;                    --  OK:range-check
       Y := X + X;                        --  BAD:range-check
-      W := W * W / W;                    --  BAD:integer-overflow
+      W := W * W;                        --  BAD:integer-overflow
       Sink := Integer (Y) + N;
    end T10;
 

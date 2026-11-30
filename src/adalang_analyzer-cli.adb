@@ -1878,6 +1878,15 @@ package body Adalang_Analyzer.CLI is
          end;
       end loop;
 
+      --  The sources of an ObjectAda project are not compiled by GNAT, and
+      --  the base ranges GNAT chooses are not theirs.
+      GNAT_Compiled := True;
+      for P of Project_Gpr_Files loop
+         if Adalang_Analyzer.Project_Files.Is_ObjectAda_Project (P) then
+            GNAT_Compiled := False;
+         end if;
+      end loop;
+
       --  Project files contribute their own Ada sources on top of any file
       --  names given directly on the command line.
       for P of Project_Gpr_Files loop

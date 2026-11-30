@@ -183,4 +183,36 @@ if [ "$loops" = yes ]; then
    fi
 fi
 
+#  ObjectAda, not GNAT, chooses the base range of a type declared range
+#  L .. H: R + 1 in Sensors.Past can be 1001, past the part of it the
+#  language guarantees, and is not proved. The same sources given as files,
+#  which GNAT compiles, have the base range GNAT chooses (16 bits) and it is.
+overflow_of_past()
+{
+   grep -F '"kind": "integer-overflow"' "$1" |
+     grep -F '"operation": "R + 1"' || true
+}
+"$analyzer" --verify -q --format=json --output="$work/verify.json" \
+   -P "$project/app/legacy.prj" >/dev/null 2>&1 || true
+past=$(overflow_of_past "$work/verify.json")
+if [ -z "$past" ] \
+  || printf '%s\n' "$past" | grep -F '"status": "proved-safe"' >/dev/null
+then
+   echo "legacy.prj: the overflow check of R + 1 was proved, or is missing" >&2
+   printf '%s\n' "$past" >&2
+   exit 1
+fi
+mkdir "$work/gnat"
+cp "$project/src/sensors.spc" "$work/gnat/sensors.ads"
+cp "$project/src/sensors.bdy" "$work/gnat/sensors.adb"
+"$analyzer" --verify -q --format=json --output="$work/gnat.json" \
+   "$work/gnat/sensors.ads" "$work/gnat/sensors.adb" >/dev/null 2>&1 || true
+if ! overflow_of_past "$work/gnat.json" |
+     grep -F '"status": "proved-safe"' >/dev/null
+then
+   echo "sensors as GNAT files: the overflow check of R + 1 was not proved" >&2
+   overflow_of_past "$work/gnat.json" >&2
+   exit 1
+fi
+
 echo "ObjectAda project tests passed"

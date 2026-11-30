@@ -277,7 +277,7 @@ h08.adb	119	OK	division-by-zero	proved-safe
 h08.adb	120	BAD	division-by-zero	unproved
 h08.adb	134	OK	range-check	proved-safe
 h08.adb	135	BAD	range-check	definite-error
-h08.adb	136	BAD	integer-overflow	unproved,unproved
+h08.adb	136	BAD	integer-overflow	unproved
 h08.adb	145	OK	division-by-zero	proved-safe
 h08.adb	148	OK	division-by-zero	proved-safe
 h08.adb	158	OK	division-by-zero	proved-safe

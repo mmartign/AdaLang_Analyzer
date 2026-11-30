@@ -99,6 +99,12 @@ run-time. A listed source that is not found, and a library none of whose
 sources is, are reported as warnings, and the rest is analyzed; a file
 that is not an ObjectAda project file, or that is cut short, is an error.
 
+Under `--verify`, an integer type declared `range L .. H` is not taken to
+have the base range GNAT would choose when the run reads an ObjectAda
+project: an overflow check is proved from the part of the base range the
+language guarantees (see "Integer overflow" in the supported verification
+subset).
+
 The command-line library files of ObjectAda (`ADA.LIB`, `UNIT.MAP`,
 written by `adareg` and `adaopts`) are not read. To analyze sources
 registered only there, name them on the command line.
