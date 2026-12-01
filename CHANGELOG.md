@@ -5,7 +5,32 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.17.9] - 2026-12-01
+
+Loops that hold loops, and the base range GNAT chooses: `--verify` proves
+a loop invariant preserved through an iteration that runs a nested loop,
+and an operation of an integer type declared `range L .. H` from the base
+range GNAT chooses for the type.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-01), no finding changes, and `--verify` proves 283 checks that
+1.17.8 left unproved and leaves unproved 1 it proved, so the gap ledger
+goes from 12,038 to 12,156 of the 15,043 checks GNATprove proves (80.8%).
+Of the 283, 98 come from the base range (CoAP-SPARK 71, Saatana 15,
+libkeccak and Tokeneer 4 each, gnatcoll-core and AWS 2 each) and 185 from
+the nested loops, the loops over modular types and the postconditions of
+instances (libkeccak 170, SPARKNaCl 10, CoAP-SPARK 5); the one lost is
+the overflow check in the postcondition of KangarooTwelve's `Update`
+(below). No obligation is added or removed and none becomes a definite
+error. On the SPARK testsuite one more overflow check is proved
+(`863__oneliner`) and the comparison with GNATprove does not change. On
+Ironclad's x86_64 configuration the 5 overflow checks of `Get_Julian_Day`
+that 1.17.8 left unproved are proved again; on coreboot's libgfxinit the
+preservation of 7 `pragma Loop_Invariant (True)` in loops over PLL
+parameters that hold other loops is proved; of the other repositories we
+sweep, 31 overflow checks in ANSITrek, BBS-BBB-Ada, GLOBE_3D,
+pascal-to-ada and synth are proved under `--verify`. No finding changes on
+any of them.
 
 ### Changed
 
