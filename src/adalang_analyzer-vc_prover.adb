@@ -14615,6 +14615,24 @@ package body Adalang_Analyzer.VC_Prover is
                      return;
                   end if;
                end;
+               --  A modular type, mod N: 0 .. N - 1, which no range
+               --  expression of its declaration says.
+               if Decl.Kind in Libadalang.Common.Ada_Type_Decl
+                 and then Decl.As_Type_Decl.F_Type_Def.Kind =
+                   Libadalang.Common.Ada_Mod_Int_Type_Def
+               then
+                  declare
+                     Modular : constant Domain.Abstract_Range :=
+                       Eval.Type_Range (Decl.As_Base_Type_Decl, Context.State);
+                  begin
+                     if Modular.Has_Low and then Modular.Has_High then
+                        Low := To_Unbounded_String (SMT_Integer (Modular.Low));
+                        High :=
+                          To_Unbounded_String (SMT_Integer (Modular.High));
+                        return;
+                     end if;
+                  end;
+               end if;
                declare
                   Bounds : constant Libadalang.Analysis.Discrete_Range :=
                     Decl.As_Base_Type_Decl.P_Discrete_Range;

@@ -4081,9 +4081,58 @@ package body Adalang_Analyzer.Flow_Interp is
       return False;
    end Disjoint_Components;
 
+   --  True when Node names, as the instance an expression of a generic
+   --  unit is seen through has it, an actual of that instance or anything
+   --  the formal part of a generic declares. An actual object is the value
+   --  its expression had where the generic was instantiated, not where the
+   --  call is made; and a formal itself is no object of any one call.
+   function Reads_Generic_Formal
+     (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean is
+   begin
+      if Libadalang.Analysis.Is_Null (Node) then
+         return False;
+      end if;
+      if Node.Kind in Libadalang.Common.Ada_Identifier
+                    | Libadalang.Common.Ada_Dotted_Name
+      then
+         declare
+            Ref     : constant Libadalang.Analysis.Basic_Decl :=
+              Node.As_Name.P_Referenced_Decl;
+            Current : Libadalang.Analysis.Ada_Node;
+         begin
+            if not Libadalang.Analysis.Is_Null (Ref) then
+               if Ref.Kind = Libadalang.Common.Ada_Anonymous_Expr_Decl then
+                  return True;
+               end if;
+               Current := Libadalang.Analysis.Ada_Node (Ref);
+               while not Libadalang.Analysis.Is_Null (Current) loop
+                  if Current.Kind = Libadalang.Common.Ada_Generic_Formal_Part
+                  then
+                     return True;
+                  end if;
+                  Current := Current.Parent;
+               end loop;
+            end if;
+         end;
+      end if;
+      for Index in 1 .. Node.Children_Count loop
+         if Reads_Generic_Formal (Node.Child (Index)) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   exception
+      when others =>
+         return True;
+   end Reads_Generic_Formal;
+
    --  The postcondition a call of Decl assumes: on the declaration the
    --  call resolves to or, when that is a completion, on the declaration
-   --  it completes (Part, null when there is none).
+   --  it completes (Part, null when there is none). The postcondition of
+   --  a call of an instance of a generic subprogram is the one on the
+   --  generic declaration, Part its subprogram declaration, whose formals
+   --  are those the call's parameters name; not one that names an actual
+   --  or a formal of the generic (Reads_Generic_Formal).
    procedure Find_Callee_Postcondition
      (Decl : Libadalang.Analysis.Basic_Decl;
       Part : out Libadalang.Analysis.Basic_Decl;
@@ -4093,6 +4142,45 @@ package body Adalang_Analyzer.Flow_Interp is
       Part := Libadalang.Analysis.No_Basic_Decl;
       Post := Libadalang.Analysis.No_Expr;
       if Libadalang.Analysis.Is_Null (Decl) then
+         return;
+      elsif Decl.Kind in Libadalang.Common.Ada_Generic_Subp_Instantiation
+                       | Libadalang.Common.Ada_Generic_Subp_Internal
+      then
+         declare
+            Generic_Decl : Libadalang.Analysis.Basic_Decl;
+            Post_Name : constant Langkit_Support.Text.Unbounded_Text_Type :=
+              Langkit_Support.Text.To_Unbounded_Text
+                (Langkit_Support.Text.To_Text ("Post"));
+         begin
+            if Decl.Kind = Libadalang.Common.Ada_Generic_Subp_Instantiation
+            then
+               Generic_Decl := Decl.As_Generic_Subp_Instantiation
+                 .P_Designated_Generic_Decl.As_Basic_Decl;
+            else
+               Generic_Decl := Decl.P_Parent_Basic_Decl;
+            end if;
+            if Libadalang.Analysis.Is_Null (Generic_Decl)
+              or else Generic_Decl.Kind /=
+                Libadalang.Common.Ada_Generic_Subp_Decl
+            then
+               return;
+            end if;
+            Part :=
+              Generic_Decl.As_Generic_Subp_Decl.F_Subp_Decl.As_Basic_Decl;
+            Post := Generic_Decl.P_Get_Aspect_Spec_Expr (Post_Name);
+            if Libadalang.Analysis.Is_Null (Post) then
+               Post := Part.P_Get_Aspect_Spec_Expr (Post_Name);
+            end if;
+            if not Libadalang.Analysis.Is_Null (Post)
+              and then Reads_Generic_Formal (Post)
+            then
+               Post := Libadalang.Analysis.No_Expr;
+            end if;
+         exception
+            when others =>
+               Part := Libadalang.Analysis.No_Basic_Decl;
+               Post := Libadalang.Analysis.No_Expr;
+         end;
          return;
       elsif Decl.Kind = Libadalang.Common.Ada_Subp_Body then
          Part := Decl.As_Subp_Body.P_Decl_Part (Imprecise_Fallback => False);
@@ -15992,6 +16080,11 @@ package body Adalang_Analyzer.Flow_Interp is
             --  end of it.
             Walked : Boolean := False;
 
+            --  The head of the loop whose iteration Advance walks: Header,
+            --  or a loop nested in its body while Step_Over_Loop walks the
+            --  last iteration of that one.
+            Walk_Head : CFG.Node_Id := Header;
+
             --  The If_Stmt an elsif/else condition belongs to: Source
             --  itself when Source.Parent is the If_Stmt (the chain's
             --  first, top-level condition), or the If_Stmt reached by
@@ -16108,6 +16201,8 @@ package body Adalang_Analyzer.Flow_Interp is
             --  on only when it holds.
             --  Stop_At, when given, ends the walk as the back edge does:
             --  before that node is processed, Reached_Back set.
+            --  A loop nested in the body is stepped over (Step_Over_Loop),
+            --  the walk going on where that loop is left.
             function Advance
               (Start         : CFG.Node_Id;
                Branch_Budget : Natural;
@@ -16120,6 +16215,9 @@ package body Adalang_Analyzer.Flow_Interp is
             is
                Current : CFG.Node_Id := Start;
                First   : Boolean := True;
+               --  Where the walk goes on after a nested loop, set where
+               --  Step_Over_Loop steps over one.
+               Jump_To : CFG.Node_Id := CFG.No_Node;
 
                --  Folds a case statement's alternatives into the same
                --  ite-join machinery elsif chains use, via VC.Join_On_Range
@@ -16283,6 +16381,223 @@ package body Adalang_Analyzer.Flow_Interp is
                      end;
                   end;
                end Advance_Case;
+               --  The walk steps over the while or for loop whose head is
+               --  Inner, nested in the body: what Writes_Of_Loop says that
+               --  loop writes has a value of its own after it -- a fresh
+               --  one for each scalar (VC.Forget_Object), for every value
+               --  that is not a scalar where it writes one, for everything
+               --  a call can reach where it makes one (as at a call), and
+               --  in the interval domain -- and what it does not write
+               --  stands. Where its leading invariants are proved
+               --  (Invariants_Discharged) and no exit statement of its own
+               --  leaves it, what holds where it is left is also known: of
+               --  a while loop, the invariants (they hold at its head on
+               --  every visit) and its condition false; of a loop over a
+               --  range that is not empty, what the walk of its last
+               --  iteration gives, from its invariants and its parameter
+               --  in the range (VC.Assume_Last_Iteration). Not a loop with
+               --  a goto in it, nor one that writes what no name settles.
+               --  Cont is where the walk goes on: the target of the
+               --  head's way out; OK False where the loop is not stepped
+               --  over. A way out of the nested loop to a loop around it,
+               --  or out of the subprogram, leaves the loop walked, as
+               --  everywhere else in the walk.
+               procedure Step_Over_Loop
+                 (Inner : CFG.Node_Id;
+                  Cont  : out CFG.Node_Id;
+                  OK    : out Boolean)
+               is
+                  Loop_Node  : constant Libadalang.Analysis.Ada_Node :=
+                    Source_Node (Inner);
+                  Entry_Head : constant CFG.Node_Id := Walk_Head;
+                  Writes     : Loop_Writes;
+                  Exits      : Natural := 0;
+                  Composite  : Boolean := False;
+
+                  function Has_Goto
+                    (Node : Libadalang.Analysis.Ada_Node'Class)
+                     return Boolean is
+                  begin
+                     if Libadalang.Analysis.Is_Null (Node) then
+                        return False;
+                     elsif Node.Kind = Libadalang.Common.Ada_Goto_Stmt then
+                        return True;
+                     end if;
+                     for Index in 1 .. Node.Children_Count loop
+                        if Has_Goto (Node.Child (Index)) then
+                           return True;
+                        end if;
+                     end loop;
+                     return False;
+                  end Has_Goto;
+
+                  --  False too where the type of Object is not known: a
+                  --  null type raises as anything else here does.
+                  function Is_Scalar_Object
+                    (Object : Libadalang.Analysis.Ada_Node) return Boolean is
+                  begin
+                     return Object.As_Defining_Name.P_Basic_Decl
+                       .P_Type_Expression.P_Designated_Type_Decl
+                       .P_Is_Scalar_Type;
+                  exception
+                     when others =>
+                        return False;
+                  end Is_Scalar_Object;
+               begin
+                  Cont := CFG.No_Node;
+                  OK := False;
+                  if Libadalang.Analysis.Is_Null (Loop_Node)
+                    or else Loop_Node.Kind not in
+                      Libadalang.Common.Ada_While_Loop_Stmt
+                        | Libadalang.Common.Ada_For_Loop_Stmt
+                    or else Has_Goto (Loop_Node)
+                  then
+                     return;
+                  end if;
+                  for Edge_Index in 1 .. CFG.Edge_Count (Graph) loop
+                     declare
+                        Edge : constant CFG.CFG_Edge :=
+                          CFG.Edge_At (Graph, Edge_Index);
+                     begin
+                        if Edge.From = Inner
+                          and then Edge.Kind = CFG.Loop_Exit_Edge
+                        then
+                           Cont := Edge.To;
+                        end if;
+                     end;
+                  end loop;
+                  if Cont = CFG.No_Node then
+                     return;
+                  end if;
+                  --  The exit statements of the nested loop itself go
+                  --  where its head's way out goes.
+                  for Edge_Index in 1 .. CFG.Edge_Count (Graph) loop
+                     declare
+                        Edge : constant CFG.CFG_Edge :=
+                          CFG.Edge_At (Graph, Edge_Index);
+                     begin
+                        if Edge.To = Cont and then Edge.From /= Inner then
+                           Exits := Exits + 1;
+                        end if;
+                     end;
+                  end loop;
+                  Writes := Writes_Of_Loop (Loop_Node);
+                  if Writes.All_Written then
+                     Cont := CFG.No_Node;
+                     return;
+                  end if;
+
+                  declare
+                     Before : constant Flow_State := State;
+                  begin
+                     for Object of Writes.Written loop
+                        if not Is_Scalar_Object (Object) then
+                           Composite := True;
+                        end if;
+                        --  A write gives no part of an object that had a
+                        --  value none; one with relaxed initialization may
+                        --  be given a value that has parts with none.
+                        Flow_Havoc (State, Object);
+                        Flow_Set_Initialized
+                          (State, Object,
+                           (if Flow_Initialization (Before, Object) =
+                                 Bool_True
+                              and then not Has_Relaxed_Initialization (Object)
+                            then Bool_True
+                            else Bool_Unknown));
+                     end loop;
+                  end;
+                  if Writes.Has_Call or else Writes.Through_Access then
+                     Havoc_Nonlocal (State);
+                     Symbols :=
+                       VC.Forget_Unowned_Values
+                         (Symbols, Loop_Node, Verified_Subprogram, State);
+                  elsif Composite then
+                     Symbols := VC.Forget_Composite_Values (Symbols, Loop_Node);
+                  end if;
+                  for Object of Writes.Written loop
+                     if Is_Scalar_Object (Object) then
+                        Symbols :=
+                          VC.Forget_Object (Symbols, Loop_Node, Object, State);
+                     end if;
+                  end loop;
+                  OK := True;
+
+                  if Exits > 0 or else not Invariants_Discharged (Inner) then
+                     return;
+                  end if;
+                  if Loop_Node.Kind = Libadalang.Common.Ada_While_Loop_Stmt
+                  then
+                     declare
+                        Cond : constant Libadalang.Analysis.Expr :=
+                          Boolean_Condition (Loop_Node);
+                        True_State, False_State : Flow_State;
+                     begin
+                        if Libadalang.Analysis.Is_Null (Cond) then
+                           return;
+                        end if;
+                        Apply_Loop_Invariants (Inner, State, Symbols);
+                        Narrow_By_Condition
+                          (Cond, State, True_State, False_State);
+                        State := False_State;
+                        Assume_Into
+                          (Symbols, Cond, Truth => False, Flow => State);
+                     end;
+                  else
+                     declare
+                        Spec : constant Libadalang.Analysis.For_Loop_Spec :=
+                          Loop_Node.As_For_Loop_Stmt.F_Spec.As_For_Loop_Spec;
+                        Parameter : constant Libadalang.Analysis.Ada_Node :=
+                          Libadalang.Analysis.Ada_Node (Spec.F_Var_Decl.F_Id);
+                        Entry_Symbols : constant VC.Symbolic_State := Symbols;
+                        Last_State    : Flow_State := State;
+                        Last_Symbols  : VC.Symbolic_State := Symbols;
+                        Last_Steps    : Natural := Steps;
+                        Reached       : Boolean := False;
+                        Blocked       : VC.VC_Outcome := VC.Unknown_Outcome;
+                        Walk_OK       : Boolean := False;
+                        Done          : Boolean := False;
+                     begin
+                        if Spec.F_Loop_Type.Kind /=
+                          Libadalang.Common.Ada_Iter_Type_In
+                        then
+                           return;
+                        end if;
+                        Apply_Loop_Invariants (Inner, Last_State, Last_Symbols);
+                        Enter_Loop_Parameter (Spec, Last_State);
+                        Last_Symbols :=
+                          VC.Assume_Loop_Range
+                            (Last_Symbols, Parameter, Spec.F_Iter_Expr,
+                             Last_State);
+                        Walk_Head := Inner;
+                        Walk_OK :=
+                          Advance
+                            (Inner, 2, Last_State, Last_Symbols, Last_Steps,
+                             Reached, Blocked);
+                        Walk_Head := Entry_Head;
+                        if not Walk_OK or else not Reached then
+                           return;
+                        end if;
+                        VC.Assume_Last_Iteration
+                          (Last_Symbols, Entry_Symbols, Parameter,
+                           Spec.F_Iter_Expr,
+                           Reverse_Order =>
+                             Spec.F_Has_Reverse.Kind =
+                               Libadalang.Common.Ada_Reverse_Present,
+                           Flow          => Last_State,
+                           Done          => Done);
+                        if Done then
+                           State := Last_State;
+                           Symbols := Last_Symbols;
+                        end if;
+                     end;
+                  end if;
+               exception
+                  when others =>
+                     Walk_Head := Entry_Head;
+                     Cont := CFG.No_Node;
+                     OK := False;
+               end Step_Over_Loop;
             begin
                Reached_Back := False;
                loop
@@ -16290,7 +16605,7 @@ package body Adalang_Analyzer.Flow_Interp is
                      Reached_Back := True;
                      return True;
                   end if;
-                  if not (First and then Current = Header) then
+                  if not (First and then Current = Walk_Head) then
                      declare
                         Node_Info : constant CFG.CFG_Node :=
                           CFG.Node_At (Graph, Current);
@@ -16497,6 +16812,19 @@ package body Adalang_Analyzer.Flow_Interp is
                           CFG.Statement_Node | CFG.Merge_Node
                         then
                            null;
+                        elsif Node_Info.Kind = CFG.Loop_Header_Node
+                          and then Current /= Walk_Head
+                        then
+                           declare
+                              Cont    : CFG.Node_Id;
+                              Step_OK : Boolean;
+                           begin
+                              Step_Over_Loop (Current, Cont, Step_OK);
+                              if not Step_OK then
+                                 return False;
+                              end if;
+                              Jump_To := Cont;
+                           end;
                         elsif Node_Info.Kind = CFG.Condition_Node then
                            if Branch_Budget = 0 then
                               if Blocker.Result /= VC.VC_Unsupported then
@@ -16690,13 +17018,13 @@ package body Adalang_Analyzer.Flow_Interp is
                                  | CFG.Raise_Edge
                                  | CFG.Loop_Exit_Edge
                            then
-                              if Current = Header  --  adalang-analyzer: ignore Empty_Then_Body
+                              if Current = Walk_Head  --  adalang-analyzer: ignore Empty_Then_Body
                                 and then Edge.Kind not in
                                   CFG.True_Edge | CFG.Normal_Edge
                               then
                                  null;
                               elsif Edge.Kind = CFG.Loop_Back_Edge
-                                and then Edge.To = Header
+                                and then Edge.To = Walk_Head
                               then
                                  Reached_Back := True;
                                  return True;
@@ -16708,10 +17036,15 @@ package body Adalang_Analyzer.Flow_Interp is
                         end;
                      end loop;
 
-                     if Candidates /= 1 or else Next = CFG.No_Node then
-                        return False;
+                     if Jump_To /= CFG.No_Node then
+                        Current := Jump_To;
+                        Jump_To := CFG.No_Node;
+                     else
+                        if Candidates /= 1 or else Next = CFG.No_Node then
+                           return False;
+                        end if;
+                        Current := Next;
                      end if;
-                     Current := Next;
                   end;
                end loop;
             end Advance;
@@ -17107,7 +17440,11 @@ package body Adalang_Analyzer.Flow_Interp is
             Summarize_Exit;
          end Prove_Header;
       begin
-         for Item of Loop_Invariants loop
+         --  Last collected first: a loop nested in another is collected
+         --  after it (Collect_Loop_Invariants walks the body in order), and
+         --  the walk of the outer loop's iteration steps over the nested
+         --  one with what is proved of it (Step_Over_Loop).
+         for Item of reverse Loop_Invariants loop
             if Item.Leading
               and then Item.Header /= CFG.No_Node
               and then not Checked (Item.Header)

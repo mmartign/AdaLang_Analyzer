@@ -28,6 +28,33 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   RecordFlux's `Last - First` on `Index`, whose actual is `new Length
   range 1 .. Length'Last`, can be 0 and was not proved within `1 ..
   Length'Last`; it has the base range of `Integer`.
+- The walk of one iteration that proves a loop invariant preserved under
+  `--verify` steps over a `while` or `for` loop nested in the body: it
+  ended there, and the invariant stayed unproved. What the nested loop
+  writes has a value of its own after it, everything a call can change
+  too where it makes one, and what it does not write keeps what was known
+  of it. Where the nested loop's leading invariants are proved, which is
+  now done before the loop around it, and no exit statement of its own
+  leaves it, its invariants and its condition false hold where a `while`
+  loop is left, and the end of its last iteration where a loop over a
+  range that is not empty is. gimli's, ascon's and the Keccak-f lanes'
+  loops over rows and columns, and the rest of libkeccak's nested loops,
+  have their invariants proved, and with them the checks inside.
+- A `for` loop over a modular type declared `mod N` goes over `0 .. N - 1`
+  in a verification condition: its first iteration starts at 0, where its
+  parameter was only known to be in the range (libkeccak's `for Y in
+  Y_Coord`, Keccak-f's lane offsets).
+- A call to an instance of a generic subprogram assumes the postcondition
+  of the generic declaration, as a call to any other subprogram assumes
+  its own; nothing was assumed. Not a postcondition that names a formal of
+  the generic or an actual of the instance, whose value is that of its
+  expression where the generic was instantiated (KangarooTwelve's and
+  ParallelHash's `Process_N_Parallel_Blocks`).
+- Proving more loop invariants summarizes more loops in the second pass,
+  and after such a loop `X'Old` is not read in the postcondition (see
+  "The value of `X'Old`" in the supported subset): the overflow check of
+  `Num_Bytes_Processed (Ctx'Old) + Byte_Count (Data'Length)` in the
+  postcondition of KangarooTwelve's `Update` is no longer proved.
 
 ### Fixed
 

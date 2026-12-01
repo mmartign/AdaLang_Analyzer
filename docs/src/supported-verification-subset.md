@@ -66,7 +66,7 @@ the section it links to has the whole of its proof basis and boundary.
 | [Precondition](#preconditions-and-postconditions) | Formal-to-actual substitution and scalar Boolean VC | Resolved calls with supported scalar contracts, an operator that a declaration defines and a renaming among them |
 | [Postcondition](#preconditions-and-postconditions) | Joined normal-exit state and scalar Boolean VC | Supported scalar exits and contract expressions, `X'Old` among them |
 | [Loop invariant initialization](#loop-invariants-and-loop-variants) | Entry-edge abstract/symbolic state | Leading invariants on supported loops; an invariant inside the body, from each entry state up to it |
-| [Loop invariant preservation](#loop-invariants-and-loop-variants) | Generic one-iteration abstract/symbolic VC | A straight-line scalar loop body, with at most two independent conditionals along a path; for an invariant inside the body, from it back to it |
+| [Loop invariant preservation](#loop-invariants-and-loop-variants) | Generic one-iteration abstract/symbolic VC | A straight-line scalar loop body, with at most two independent conditionals along a path and nested loops stepped over; for an invariant inside the body, from it back to it |
 | [Loop variant progress](#loop-invariants-and-loop-variants) | Strict two-state scalar progress VC plus static base-type bounds | One leading, single-component `Increases` or `Decreases` variant, on the loop bodies invariant preservation covers |
 | [Termination](#termination) | The body is seen to return | Each function, and each procedure under `Always_Terminates` |
 | [Data dependencies](#data-and-flow-dependencies) | An over-approximation of what the body touches is within what its `Global` aspect allows | Each subprogram body and expression function that has a `Global` aspect |
@@ -674,7 +674,9 @@ abstract/symbolic VC, for these loop bodies:
   statement whose alternatives each independently reach the loop's back
   edge;
 - one further conditional, nested in an arm or sequential after the first,
-  within the branch budget described below.
+  within the branch budget described below;
+- any of these with `while` and `for` loops nested in it, which the walk
+  steps over (see "A loop nested in the body").
 
 **An invariant inside the body.** A `Loop_Invariant` that is not first in
 its loop is checked in the state where it stands, which every iteration
@@ -684,8 +686,8 @@ of the loop body itself and reads no `'Old`, the loop is
 cut where it stands: initialization is proved from each state the loop is
 entered with (sixteen at most) through the body up to the invariant, and
 preservation from the invariant through the rest of the body, the loop head
-and the body up to it again, on the paths the walk below follows. A loop
-inside the body ends the walk, and the invariant stays unproved. None of
+and the body up to it again, on the paths the walk below follows, which
+steps over a loop nested in the body as below. None of
 these invariants is assumed at the loop head: SPARK has a loop's invariants
 in one place.
 
@@ -699,6 +701,24 @@ the proof pragmas (`Assert`, `Assume`, `Assert_And_Cut`, `Check`, and the
 loop's other invariants): the walk goes on knowing the condition, which is
 checked where the pragma stands as everywhere else.
 
+**A loop nested in the body.** The walk steps over a `while` or `for`
+loop nested in the body, and goes on where that loop is left. What the
+nested loop writes -- what "What every iteration starts from" below counts
+as written -- has a value of its own after it, of which nothing is known
+but its subtype; where the loop makes a call or writes through an access
+value, so has everything a call could change. What it does not write keeps
+what the walk knew of it. Where every invariant leading the nested loop is
+proved (its own walk is done first) and no `exit` statement of its own
+leaves it, what holds where it is left is known too: of a `while` loop, its
+leading invariants, which hold at its head, and its condition false; of a
+loop over a range that is shown not to be empty where it is entered, the
+end of its last iteration, walked as below for "Where a loop over a range
+is left" from its leading invariants and its parameter in the range. An
+`exit` of the nested loop to the loop walked, or out of it, leaves the
+walk's iteration as any other. A nested loop with a `goto` in it, or one
+that writes through a renaming or names a subprogram declared in a body,
+ends the walk, and the invariant stays unproved.
+
 For a loop over a range, the invariant is checked at the start of the next
 iteration: the parameter had a value other than the last one of the range
 and now has the one after it (before it, with `reverse`), the range being
@@ -711,7 +731,8 @@ knows `I < M` in its body. Where a bound may change during the loop, or the
 range is not one of these forms, the parameter has a value of its own there
 that nothing relates to the one before (FP-139: 1.12.3 checked the next
 iteration with the value it had). A range is
-`L .. H`, `X'Range`, a subtype, or `T range L .. H`.
+`L .. H`, `X'Range`, a subtype (`0 .. N - 1` for a modular type declared
+`mod N`), or `T range L .. H`.
 
 **What every iteration starts from.** The head of a loop knows, each time
 round, the bounds of arrays, and what is known of the value of an object
@@ -753,8 +774,8 @@ leaves any loop by its own way, with the state where it stands.
 
 A missing or non-final `others`, a multi-choice or discontiguous case
 alternative, a third independent conditional along any single path (nested
-or sequential), nested loops, calls, or unsupported transfers remain outside
-this subset.
+or sequential), a nested loop the walk cannot step over, or unsupported
+transfers remain outside this subset.
 
 **The checks of a leading invariant.** An overflow check inside a leading
 invariant is decided at the head, as the invariant is evaluated there; when
@@ -2141,7 +2162,11 @@ access or an address; the call dispatches; the callee is under `SPARK_Mode
 => Off`; or the postcondition calls a function that may change state or is
 not taken to leave everything as it is. The postcondition is the one on
 the declaration the call resolves to or, for a body, on the declaration it
-completes when that is resolved exactly. Two components of one record
+completes when that is resolved exactly; for an instance of a generic
+subprogram, the one on the generic declaration, its formals standing for
+the actuals of the call as above -- not one that names a formal of the
+generic or an actual of the instance, whose value is that of its
+expression where the generic was instantiated. Two components of one record
 (`Ctx.Inner` and `Ctx.Data (1 .. N)`) share no storage, nor does a formal
 of mode `in` of a scalar type, which is given a copy, share any with what
 the call writes; and the objects an index or the bounds of a slice name
@@ -2333,8 +2358,12 @@ there, which a write later on renews, and what the entry state knows of
 those symbols is known at the exit. Where a path from the entry to the
 exit has lost what the names of the entry state stand for -- a call or
 other code whose effects are not known, an exception handler, and most
-loops, whose bodies are entered knowing nothing but the bounds of arrays
--- `X'Old` is not translated and the postcondition is `Unproved`. `'Old`
+loops, whose bodies are entered knowing nothing but the bounds of arrays,
+a loop the second pass summarizes by its proved invariants among them --
+`X'Old` is not translated and the postcondition is `Unproved`. So proving
+the invariants of a loop can leave a postcondition after it that reads
+`X'Old` unproved, where the loop not summarized kept the names (libkeccak's
+KangarooTwelve `Update`). `'Old`
 in the postcondition of a callee is described in "The
 postcondition of a callee"; `'Old` anywhere else is not translated.
 
