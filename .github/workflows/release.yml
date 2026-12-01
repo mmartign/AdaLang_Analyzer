@@ -111,9 +111,10 @@ jobs:
           restore-keys: |
             alire-builds-${{ runner.os }}-${{ hashFiles('alire.toml') }}-
 
-      # The archive carries the CVC5 and Z3 that --verify runs.
+      # The archive carries the CVC5 and Z3 that --verify runs, those of
+      # the GNATprove the CI tests with.
       - name: Install the SPARK solvers
-        run: alr -n install gnatprove
+        run: alr -n install gnatprove=16.1.0
 
       - name: Build, check and package
         run: sh .github/scripts/build-release.sh ${{ matrix.platform }} "$RUNNER_TEMP/release"

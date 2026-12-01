@@ -205,13 +205,25 @@ fi
 mkdir "$work/gnat"
 cp "$project/src/sensors.spc" "$work/gnat/sensors.ads"
 cp "$project/src/sensors.bdy" "$work/gnat/sensors.adb"
+gnat_status=0
 "$analyzer" --verify -q --format=json --output="$work/gnat.json" \
-   "$work/gnat/sensors.ads" "$work/gnat/sensors.adb" >/dev/null 2>&1 || true
+   "$work/gnat/sensors.ads" "$work/gnat/sensors.adb" \
+   >"$work/gnat.out" 2>&1 || gnat_status=$?
 if ! overflow_of_past "$work/gnat.json" |
      grep -F '"status": "proved-safe"' >/dev/null
 then
    echo "sensors as GNAT files: the overflow check of R + 1 was not proved" >&2
    overflow_of_past "$work/gnat.json" >&2
+   #  What the analyzer said and reported, to tell a missing obligation
+   #  from a run that did not analyze the files.
+   echo "analyzer exit status $gnat_status, its output:" >&2
+   cat "$work/gnat.out" >&2
+   if [ -f "$work/gnat.json" ]; then
+      echo "its report:" >&2
+      cat "$work/gnat.json" >&2
+   else
+      echo "it wrote no report" >&2
+   fi
    exit 1
 fi
 

@@ -63,9 +63,12 @@ jobs:
       # --verify's SMT backend needs cvc5 and z3 on PATH or under Alire's
       # standard GNATprove installation prefix (~/.alire/libexec/spark/bin);
       # without them, tests/run_verification.sh's external-prover checks
-      # fail silently under `set -eu`.
+      # fail silently under `set -eu`. Pinned to the GNATprove of the
+      # benchmark runs: 16.2.0, newer in the Alire index, is refused
+      # where the cache brings back 16.1.0, and on Windows does not find
+      # its run-time (system.ads).
       - name: Install SPARK solvers
-        run: alr -n install gnatprove
+        run: alr -n install gnatprove=16.1.0
 
       # The macOS image of 2026-10-13 has the Command Line Tools of Xcode 27.
       # GCC links against their SDK, /Library/Developer/CommandLineTools/SDKs/
@@ -155,7 +158,7 @@ jobs:
             alire-builds-${{ runner.os }}-
 
       - name: Install SPARK solvers
-        run: alr -n install gnatprove
+        run: alr -n install gnatprove=16.1.0
 
       # Built a second time as tests/run_all.sh builds, from sh: Alire
       # gave four of the dependencies other build hashes there, and the
