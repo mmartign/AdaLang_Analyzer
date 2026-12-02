@@ -91,6 +91,12 @@ any of them.
   proved from a range narrower than the base. The type has the base range
   the compiler chooses for its root, as the root itself has; the
   predefined types of `Standard` keep theirs (FP-203).
+- On Windows, a source named by an absolute path written with forward
+  slashes (`C:/work/sensors.adb`, as Git Bash and MSYS pass a path) was
+  left out of the lookup of units: a body given that way did not find its
+  specification, nor any unit it names among the sources given, and was
+  analyzed as though they did not exist (its types unresolved, no check of
+  an operation on them). The path is read as Libadalang reads it.
 
 ## [1.17.8] - 2026-11-30
 

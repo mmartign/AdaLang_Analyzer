@@ -89,6 +89,24 @@ package body Adalang_Analyzer.CLI is
          return Name;
    end Normalized_File_Name;
 
+   --  Name as GNATCOLL.VFS is to be given it. On Windows GNATCOLL takes
+   --  "C:/dir/unit.ads", the form Git Bash and MSYS hand a program, for a
+   --  name relative to the current directory, and the file it makes of it
+   --  does not exist; the slashes become backslashes there, as Libadalang
+   --  makes them when it opens a file. Elsewhere Name is unchanged.
+   function Host_File_Name (Name : String) return String is
+      Result : String := Name;
+   begin
+      if GNAT.OS_Lib.Directory_Separator = '\' then
+         for C of Result loop
+            if C = '/' then
+               C := '\';
+            end if;
+         end loop;
+      end if;
+      return Result;
+   end Host_File_Name;
+
    --  What GNATprove said, in the logs given, of the checks it has and of
    --  the obligations that stand for them. The verdicts are GNATprove's:
    --  the counts of the obligations above are AdaLang's own and are as
@@ -1934,7 +1952,8 @@ package body Adalang_Analyzer.CLI is
 
          for Index in Input_Files'Range loop
             Input_Files (Index) := GNATCOLL.VFS.Create_From_UTF8
-              (File_Name_Vectors.Element (Lookup_Files, Index),
+              (Host_File_Name
+                 (File_Name_Vectors.Element (Lookup_Files, Index)),
                Normalize => True);
          end loop;
 
