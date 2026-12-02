@@ -15911,6 +15911,17 @@ package body Adalang_Analyzer.Flow_Interp is
                           (Source.As_Expr,
                            Edge.Source.As_Case_Stmt_Alternative.F_Choices,
                            Edge.Source.Parent, Output);
+                  --  Into one that it may select, the selector is one of
+                  --  its choices, as in a case expression. The selector
+                  --  is evaluated in the state the edge leaves with: a
+                  --  condition changes no symbol, and a call is a term
+                  --  only where it reads and writes nothing outside it.
+                  if Propagate then
+                     Edge_Symbols :=
+                       VC.Assume_Alternative
+                         (Edge_Symbols, Source.As_Expr, Edge.Source,
+                          Edge.Source.Parent, Output);
+                  end if;
                end if;
 
                if Leak_Exit_Edge (Edge_Index) then

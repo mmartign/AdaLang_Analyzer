@@ -620,6 +620,14 @@ loop-walk-own-exit	tests/verification_mutation_loop_walk.adb	loop-invariant-pres
 loop-walk-empty-range	tests/verification_mutation_loop_walk.adb	loop-invariant-preservation	T = 100	unproved	the range of the nested loop may be empty: S keeps 1.
 loop-walk-call-writes	tests/verification_mutation_loop_walk.adb	loop-invariant-preservation	Remaining + Offset = Len	unproved	a call in the nested loop writes Offset.
 loop-walk-formal-post	tests/verification_mutation_loop_walk.adb	assertion	A = B	unproved	the postcondition of the two instances names their formal object N: 1 for A, 2 for B.
+case-choice-wrong	tests/verification_mutation_case_choices.adb	precondition	Need_Two (A)	unproved	the alternative is for 3: A is 3 there, not 2.
+case-choice-rest	tests/verification_mutation_case_choices.adb	precondition	Need_Two (B)	unproved	"others" is for every value but 2.
+case-choice-changed	tests/verification_mutation_case_choices.adb	precondition	Need_Two (V)	unproved	the alternative adds 1 to V, the selector, before the call: V is 3.
+case-choice-call-writes	tests/verification_mutation_case_choices.adb	precondition	Need_Busy	unproved	Reset, called in the alternative, writes Status, the selector: Status is Idle.
+case-choice-subtype	tests/verification_mutation_case_choices.adb	precondition	Need_Two (D)	unproved	a choice that is a subtype adds nothing: Few_T holds 1 and 3 too.
+case-choice-wide-range	tests/verification_mutation_case_choices.adb	precondition	Need_Small (E)	unproved	the choice 1 .. 11 holds 11, which the callee's 1 .. 10 does not.
+case-choice-wrong-multi	tests/verification_mutation_case_choices.adb	precondition	Need_Active (S)	unproved	Failed is one of the alternative's choices.
+case-choice-after-case	tests/verification_mutation_case_choices.adb	precondition	Need_Two (H)	unproved	past the end of the case statement H may be any value.
 contract-reach-generic-range	tests/verification_mutation_contract_reach.adb	precondition	Half (X)	unproved	the precondition of Generic_Any gives X in 0 .. 100, not that X is even.
 contract-reach-loose-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.L.High - H.L.Low	unproved	the predicate of Loose_Pair allows Low = High: the difference may be 0.
 contract-reach-no-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.P.High - H.P.Low	unproved	Plain_Pair has no predicate: High may be below Low.

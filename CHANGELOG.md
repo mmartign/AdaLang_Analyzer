@@ -5,6 +5,24 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- In an alternative of a `case` statement, `--verify` assumes that the
+  selector is one of the alternative's choices, and in the alternative
+  `others` that it is none of the choices of the rest, as it did in a
+  dependent expression of a `case` expression. A choice that is a value
+  or a range counts; one that is a subtype adds nothing. A call's
+  precondition, or a range check, that the choice gives was left
+  unproved: `case Y is when 2 => Need_Two (Y);` with `Pre => X = 2`.
+  Gap ledger 12,156 -> 12,166: the preconditions of CoAP-SPARK's `Get_*`
+  calls in `CoAP_SPARK.Options.Encoding`, and of Tokeneer's calls chosen
+  by the administrator's current operation (`Enclave.AdminOp`) or by the
+  status of the enclave or the user entry. On the ten corpora no finding
+  changes, 15 more checks are proved under `--verify` (CoAP-SPARK 8,
+  Tokeneer 6, AWS 1) and none fewer; the SPARK testsuite is unchanged.
+
 ## [1.17.9] - 2026-12-01
 
 Loops that hold loops, and the base range GNAT chooses: `--verify` proves

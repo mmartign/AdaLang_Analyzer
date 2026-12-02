@@ -2313,7 +2313,13 @@ so are those of a dependent expression of a `case` expression that no value
 the selector may have selects, and of the predicate of a quantified
 expression over a range known to be empty. The same holds for statements:
 the body of a `for` loop over a range known to be empty and a `case`
-alternative that the selector does not select are not reached.
+alternative that the selector does not select are not reached, and the
+statements of an alternative of a `case` statement are checked with the
+selector one of its choices, as in a `case` expression; in the alternative
+`others`, with the selector none of the choices of the rest. Past the end
+of the `case` statement nothing is known of the choice, and a statement in
+the alternative that changes what the selector reads changes what is known
+of it as any write does.
 
 ### Definite errors
 

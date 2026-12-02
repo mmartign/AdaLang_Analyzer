@@ -9995,6 +9995,15 @@ package body Adalang_Analyzer.VC_Prover is
          return "";
       end Choice_Term;
 
+      --  The choices of Item, an alternative of a case expression or of a
+      --  case statement.
+      function Choices_Of
+        (Item : Libadalang.Analysis.Ada_Node'Class)
+         return Libadalang.Analysis.Alternatives_List is
+        (if Item.Kind = Libadalang.Common.Ada_Case_Stmt_Alternative
+         then Item.As_Case_Stmt_Alternative.F_Choices
+         else Item.As_Case_Expr_Alternative.F_Choices);
+
       --  The term for the selector being a choice of Item; empty when one
       --  has none.
       function Choices_Term
@@ -10002,7 +10011,7 @@ package body Adalang_Analyzer.VC_Prover is
       is
          Result : Unbounded_String := To_Unbounded_String ("(or false");
       begin
-         for Choice of Item.As_Case_Expr_Alternative.F_Choices loop
+         for Choice of Choices_Of (Item) loop
             if Choice.Kind /= Libadalang.Common.Ada_Others_Designator then
                declare
                   Term : constant String := Choice_Term (Choice);
@@ -10020,7 +10029,7 @@ package body Adalang_Analyzer.VC_Prover is
       function Has_Others
         (Item : Libadalang.Analysis.Ada_Node'Class) return Boolean is
       begin
-         for Choice of Item.As_Case_Expr_Alternative.F_Choices loop
+         for Choice of Choices_Of (Item) loop
             if Choice.Kind = Libadalang.Common.Ada_Others_Designator then
                return True;
             end if;

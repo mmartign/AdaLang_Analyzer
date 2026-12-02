@@ -113,10 +113,11 @@ package Adalang_Analyzer.VC_Prover is
       Alternatives : Libadalang.Analysis.Ada_Node'Class;
       Flow         : Adalang_Analyzer.Flow_Domain.Flow_State)
       return Symbolic_State;
-   --  State, with Selector, that of a case expression, one of the choices
-   --  of Alternative, an element of the list Alternatives; for "others",
-   --  none of the choices of the rest. State when a choice is not a value
-   --  or a range the translation has a term for: nothing is assumed of it.
+   --  State, with Selector, that of a case expression or statement, one of
+   --  the choices of Alternative, an element of the list Alternatives; for
+   --  "others", none of the choices of the rest. State when a choice is not
+   --  a value or a range the translation has a term for: nothing is assumed
+   --  of it.
 
    function Assume_Predicate
      (State     : Symbolic_State;
