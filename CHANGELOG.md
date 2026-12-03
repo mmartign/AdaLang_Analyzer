@@ -5,7 +5,25 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.17.10] - 2026-12-03
+
+Case choices and function postconditions: in an alternative of a `case`
+statement `--verify` assumes that the selector is one of the alternative's
+choices, and at a call of a function of its arguments what the function's
+postcondition says of its result.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-03), no finding changes, and `--verify` proves 85 checks that
+1.17.9 left unproved and none fewer, so the gap ledger goes from 12,156
+to 12,204 of the 15,043 checks GNATprove proves (81.1%). Of the 85, 15
+come from the case choices (CoAP-SPARK 8, Tokeneer 6, AWS 1) and 70 from
+the postconditions and the powers that come with them (CoAP-SPARK 40,
+Project_Bias 28, gnatcoll-core and AWS 1 each). No obligation is added or
+removed and none becomes a definite error. On the SPARK testsuite two
+checks are proved: the division by `2**32` in a type declared `mod 2**64`
+of `N724-026__discrim`, as GNATprove proves it (one more check both
+prove), and in `M613-053__wp` a range check that the postcondition of the
+function called gives.
 
 ### Changed
 
