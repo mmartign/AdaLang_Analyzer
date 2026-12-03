@@ -628,6 +628,18 @@ case-choice-subtype	tests/verification_mutation_case_choices.adb	precondition	Ne
 case-choice-wide-range	tests/verification_mutation_case_choices.adb	precondition	Need_Small (E)	unproved	the choice 1 .. 11 holds 11, which the callee's 1 .. 10 does not.
 case-choice-wrong-multi	tests/verification_mutation_case_choices.adb	precondition	Need_Active (S)	unproved	Failed is one of the alternative's choices.
 case-choice-after-case	tests/verification_mutation_case_choices.adb	precondition	Need_Two (H)	unproved	past the end of the case statement H may be any value.
+result-contract-not-called	tests/verification_mutation_result_contracts.adb	assertion	Z >= 0	unproved	Pos_Only is called only where Z >= 0: its postcondition says nothing where it is not.
+result-contract-wrong-claim	tests/verification_mutation_result_contracts.adb	assertion	Y = X + 2	unproved	the postcondition of Inc gives X + 1.
+result-contract-changed	tests/verification_mutation_result_contracts.adb	assertion	Before = After	definite-error	A changed between the two calls of Inc: After is Before + 1.
+result-contract-formal-object	tests/verification_mutation_result_contracts.adb	assertion	One = Two	unproved	the postcondition of F names the formal object N, 1 in G1 and 2 in G2.
+result-contract-defaults	tests/verification_mutation_result_contracts.adb	assertion	Three = Four	unproved	the renaming Other gives Y the default 2, Base the default 1.
+result-contract-power-order	tests/verification_mutation_result_contracts.adb	assertion	2 ** P < 2 ** Q	unproved	of a power of a symbolic exponent nothing is known but that it is a function of it: P may be Q.
+result-contract-power-value	tests/verification_mutation_result_contracts.adb	assertion	2 ** R = 4	unproved	R may be any value below 10.
+result-contract-power-overflow	tests/verification_mutation_result_contracts.adb	integer-overflow	2 ** S	unproved	2 ** S, S up to 39, does not fit in Integer.
+result-contract-old	tests/verification_mutation_result_contracts.adb	postcondition	First_Of (P) = P.A'Old	unproved	P.A'Old in the postcondition of First_Of is the value of the actual when First_Of is called, not when Old_Value was.
+result-contract-pragma-pre	tests/verification_mutation_result_contracts.adb	assertion	V >= 0	unproved	the precondition of Pos_Pragma is a pragma: its postcondition is not assumed where the call is not made.
+result-contract-instance	tests/verification_mutation_result_contracts.adb	precondition	Need_Fits_8 (Element'Pos (E))	unproved	Wide_Ops gives Element values up to 300, which do not fit in 8 bits.
+result-contract-wide-modulus	tests/verification_mutation_result_contracts.adb	precondition	Need_Fits_8 (V)	unproved	2 ** 8 is 256 in a type mod 2 ** 64: V may be 256.
 contract-reach-generic-range	tests/verification_mutation_contract_reach.adb	precondition	Half (X)	unproved	the precondition of Generic_Any gives X in 0 .. 100, not that X is even.
 contract-reach-loose-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.L.High - H.L.Low	unproved	the predicate of Loose_Pair allows Low = High: the difference may be 0.
 contract-reach-no-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.P.High - H.P.Low	unproved	Plain_Pair has no predicate: High may be below Low.

@@ -22,6 +22,31 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   status of the enclave or the user entry. On the ten corpora no finding
   changes, 15 more checks are proved under `--verify` (CoAP-SPARK 8,
   Tokeneer 6, AWS 1) and none fewer; the SPARK testsuite is unchanged.
+- Under `--verify`, what the postcondition of a function of its arguments
+  says of its result is assumed of the call where the function's
+  precondition holds: each conjunct, the formals standing for the actuals.
+  Nothing was known of such a result but that it is a function of its
+  arguments: RecordFlux's `Mask_Upper`, whose postcondition is
+  `Fits_Into (Mask_Upper'Result, Mask)`, did not give the call it is an
+  actual of the `Fits_Into` that call asks. Nothing is assumed where a
+  formal is left to its default, the precondition is `Pre'Class` or a
+  pragma, or either contract names a formal of a generic unit; a conjunct
+  that names `X'Old` is left out. With it, three pieces of the same
+  RecordFlux code: a power `B ** N` in a type declared `mod 2 ** 64`, `N`
+  a numeral where an expression function is read, is its value when that
+  has at most 18 digits (the modulus is too large to be known); a power
+  whose exponent is not static, of a base from 2 to 16, is a function of
+  the exponent (`2 ** Size` in a precondition proves the `2 ** Size` of
+  another); and in the analysis of an instance a formal type has the sort
+  of its actual, so that `Element'Pos (E)` of `type Element is (<>)` given
+  `Byte` is a value of `Byte`. Gap ledger 12,166 -> 12,204: 25 of the 30
+  call-site preconditions of CoAP-SPARK's
+  `RFLX.RFLX_Generic_Types.Generic_Operations` and `Lemma_Size` calls that
+  ask a `Fits_Into`, and 13 loop invariants and assertions of the same
+  code. On the ten corpora no finding changes, 70 more checks are proved
+  under `--verify` (CoAP-SPARK 40, Project_Bias 28, gnatcoll 1, AWS 1) and
+  none fewer; in the SPARK testsuite one division by `2**32` in a
+  `mod 2**64` type is proved, as GNATprove proves it.
 
 ## [1.17.9] - 2026-12-01
 

@@ -4208,6 +4208,79 @@ package body Adalang_Analyzer.Flow_Interp is
       end if;
    end Find_Callee_Postcondition;
 
+   --  The oracle of VC.Set_Result_Contract_Oracle, under --verify: the
+   --  postcondition of the function Call calls (Find_Callee_Postcondition)
+   --  and its precondition, on the declaration the call resolves to or the
+   --  one it completes. Neither for an instance of a generic subprogram, a
+   --  dispatching call, a callee under SPARK_Mode Off or declared inside
+   --  the subprogram under analysis, which may name the caller's objects;
+   --  nor where either calls a function that may change state or is not
+   --  taken to leave everything as it is, or names a formal of a generic
+   --  unit, which would stand for every instance's actual at once.
+   procedure Result_Contract
+     (Call : Libadalang.Analysis.Name'Class;
+      Pre  : out Libadalang.Analysis.Expr;
+      Post : out Libadalang.Analysis.Expr;
+      Part : out Libadalang.Analysis.Basic_Decl)
+   is
+      Decl : constant Libadalang.Analysis.Basic_Decl :=
+        Call_Declaration (Call);
+   begin
+      Pre := Libadalang.Analysis.No_Expr;
+      Post := Libadalang.Analysis.No_Expr;
+      Part := Libadalang.Analysis.No_Basic_Decl;
+      if not Config.Verification_Mode
+        or else Libadalang.Analysis.Is_Null (Decl)
+        or else Decl.Kind in
+          Libadalang.Common.Ada_Generic_Subp_Instantiation
+            | Libadalang.Common.Ada_Generic_Subp_Internal
+        or else Call.P_Is_Dispatching_Call
+        or else not Effective_SPARK_Enabled (Decl)
+        or else Inside_Verified_Subprogram (Decl)
+      then
+         return;
+      end if;
+      Find_Callee_Postcondition (Decl, Part, Post);
+      if Libadalang.Analysis.Is_Null (Post)
+        or else Calls_May_Change_State (Post)
+        or else Calls_Something_Untrusted (Post)
+        or else Reads_Generic_Formal (Post)
+      then
+         Post := Libadalang.Analysis.No_Expr;
+         return;
+      end if;
+      --  A precondition that is not an aspect Pre would not guard what is
+      --  assumed.
+      for Holder of Libadalang.Analysis.Basic_Decl_Array'(Decl, Part) loop
+         if not Libadalang.Analysis.Is_Null (Holder)
+           and then (Has_Aspect (Holder, "Pre'Class")
+                     or else Has_Aspect (Holder, "Precondition"))
+         then
+            Post := Libadalang.Analysis.No_Expr;
+            return;
+         end if;
+      end loop;
+      Pre := Contract_Expression (Decl, "Pre");
+      if Libadalang.Analysis.Is_Null (Pre)
+        and then not Libadalang.Analysis.Is_Null (Part)
+      then
+         Pre := Contract_Expression (Part, "Pre");
+      end if;
+      if not Libadalang.Analysis.Is_Null (Pre)
+        and then (Calls_May_Change_State (Pre)
+                  or else Calls_Something_Untrusted (Pre)
+                  or else Reads_Generic_Formal (Pre))
+      then
+         Pre := Libadalang.Analysis.No_Expr;
+         Post := Libadalang.Analysis.No_Expr;
+      end if;
+   exception
+      when others =>
+         Pre := Libadalang.Analysis.No_Expr;
+         Post := Libadalang.Analysis.No_Expr;
+         Part := Libadalang.Analysis.No_Basic_Decl;
+   end Result_Contract;
+
    --  The formals of the callee of Call, and of the declaration it
    --  completes, each bound to its actual as it is in Flow and Symbols:
    --  for F'Old, the formals of mode in and in out only.
@@ -22905,6 +22978,7 @@ begin
    Set_Encapsulation_Oracle (Encapsulating_Key'Access);
    VC.Set_Function_Oracle (Is_Function_Of_Arguments'Access);
    VC.Set_Assumed_Function_Oracle (Is_Assumed_Function'Access);
+   VC.Set_Result_Contract_Oracle (Result_Contract'Access);
    VC.Set_Relaxed_Oracle (Has_Relaxed_Initialization'Access);
    VC.Set_Loop_Fixed_Oracle (Bound_Name_Unwritten'Access);
    Adalang_Analyzer.Subprogram_Summaries.Set_SPARK_Mode_Oracle

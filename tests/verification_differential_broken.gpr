@@ -117,6 +117,10 @@ project Verification_Differential_Broken is
       "verification_case_choices.ads",
       "verification_case_choices.adb",
       "verification_mutation_case_choices.ads",
-      "verification_mutation_case_choices.adb");
+      "verification_mutation_case_choices.adb",
+      "verification_result_contracts.ads",
+      "verification_result_contracts.adb",
+      "verification_mutation_result_contracts.ads",
+      "verification_mutation_result_contracts.adb");
    for Object_Dir use "../obj/verification_differential_broken";
 end Verification_Differential_Broken;

@@ -1134,6 +1134,24 @@ package body Adalang_Analyzer.VC_Prover is
       if Libadalang.Analysis.Is_Null (Typ) then
          return (Supported => False, Sort => Integer_Sort);
       end if;
+
+      --  In the analysis of an instance a formal type is its actual
+      --  subtype (Eval.Bound_Type), for its sort as for its range: the
+      --  values of "type Element is (<>)" given Byte are integers.
+      declare
+         Actual : constant Libadalang.Analysis.Base_Type_Decl :=
+           Eval.Bound_Type (Typ);
+      begin
+         if not Libadalang.Analysis.Is_Null (Actual)
+           and then Libadalang.Analysis.Ada_Node (Actual) /=
+                    Libadalang.Analysis.Ada_Node (Typ)
+         then
+            Find_Type_Sort (Actual, Answer);
+            if Answer.Supported then
+               return Answer;
+            end if;
+         end if;
+      end;
       Find_Type_Sort (Typ, Answer);
       return Answer;
    exception
@@ -1615,6 +1633,89 @@ package body Adalang_Analyzer.VC_Prover is
    function Function_Symbol
      (Name    : Libadalang.Analysis.Ada_Node'Class;
       Profile : String) return String;
+
+   --  True where Node is of a modular type, or a subtype of one, declared
+   --  "mod 2 ** K", K a static value of 63 or more: RecordFlux's U64. Its
+   --  modulus is too large for Eval to know, and any number of at most 18
+   --  digits is below it.
+   function Wide_Binary_Modulus
+     (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean
+   is
+      Typ : Libadalang.Analysis.Base_Type_Decl :=
+        Node.As_Expr.P_Expression_Type;
+   begin
+      if not Libadalang.Analysis.Is_Null (Eval.Bound_Type (Typ)) then
+         Typ := Eval.Bound_Type (Typ);
+      end if;
+      Typ := Typ.P_Root_Type;
+      if Libadalang.Analysis.Is_Null (Typ)
+        or else Typ.Kind /= Libadalang.Common.Ada_Concrete_Type_Decl
+        or else Typ.As_Type_Decl.F_Type_Def.Kind /=
+          Libadalang.Common.Ada_Mod_Int_Type_Def
+      then
+         return False;
+      end if;
+      declare
+         Modulus : constant Libadalang.Analysis.Expr :=
+           Typ.As_Type_Decl.F_Type_Def.As_Mod_Int_Type_Def.F_Expr;
+      begin
+         if Modulus.Kind /= Libadalang.Common.Ada_Bin_Op
+           or else Modulus.As_Bin_Op.F_Op.Kind /=
+             Libadalang.Common.Ada_Op_Pow
+         then
+            return False;
+         end if;
+         declare
+            Base : constant Domain.Abstract_Int :=
+              Eval.Integer_Value (Modulus.As_Bin_Op.F_Left);
+            Bits : constant Domain.Abstract_Int :=
+              Eval.Integer_Value (Modulus.As_Bin_Op.F_Right);
+         begin
+            return Base.Known and then Base.Value = 2
+              and then Bits.Known and then Bits.Value >= 63;
+         end;
+      end;
+   exception
+      when others =>
+         return False;
+   end Wide_Binary_Modulus;
+
+   --  True where Node is part of a generic unit: its declaration, a formal
+   --  of it, or the body of a generic package or subprogram. Also where
+   --  that cannot be told.
+   function In_Generic_Unit
+     (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean
+   is
+      Current : Libadalang.Analysis.Ada_Node := Node.As_Ada_Node;
+   begin
+      while not Libadalang.Analysis.Is_Null (Current) loop
+         if Current.Kind in Libadalang.Common.Ada_Generic_Decl
+                          | Libadalang.Common.Ada_Generic_Formal
+         then
+            return True;
+         elsif Current.Kind in Libadalang.Common.Ada_Package_Body
+                             | Libadalang.Common.Ada_Subp_Body
+         then
+            declare
+               Spec : constant Libadalang.Analysis.Ada_Node :=
+                 Current.As_Body_Node.P_Decl_Part.As_Ada_Node;
+            begin
+               if not Libadalang.Analysis.Is_Null (Spec)
+                 and then Spec.Kind in Libadalang.Common.Ada_Generic_Decl
+                            | Libadalang.Common.Ada_Generic_Package_Internal
+                            | Libadalang.Common.Ada_Generic_Subp_Internal
+               then
+                  return True;
+               end if;
+            end;
+         end if;
+         Current := Current.Parent;
+      end loop;
+      return False;
+   exception
+      when others =>
+         return True;
+   end In_Generic_Unit;
 
    --  A quantified expression over more values than this is not taken
    --  value by value, nor is one inside two that are: an assumption
@@ -5213,10 +5314,13 @@ package body Adalang_Analyzer.VC_Prover is
                      --  folds and an exponent whose term is a numeral, as
                      --  a formal of an expression function is once bound
                      --  ("2 ** Bits", Bits = 4); in a modular type only
-                     --  below the modulus, where nothing is reduced. Any
-                     --  other needs a bounded case-split over the
-                     --  exponent's range to map onto SMT, and is not yet
-                     --  encoded.
+                     --  below the modulus, where nothing is reduced: one
+                     --  Eval knows, or one of "mod 2 ** 64", which a
+                     --  number of at most 18 digits is below. A base Eval
+                     --  folds, 2 .. 16, and any other exponent: a function
+                     --  of the exponent, one for each base and base type,
+                     --  of which nothing else is known ("2 ** Size" is
+                     --  "2 ** Size" wherever Size is the same).
                      declare
                         Value    : constant Domain.Abstract_Int :=
                           Eval.Integer_Value (Node, Context.State);
@@ -5246,12 +5350,49 @@ package body Adalang_Analyzer.VC_Prover is
                                    and then Number'Length <= 18
                                    and then Long_Long_Integer'Value (Number) <
                                      Modulus.Value)
+                                or else
+                                  (not Modulus.Known
+                                   and then Number'Length <= 18
+                                   and then Wide_Binary_Modulus (Node))
                               then
                                  return To_Unbounded_String (Number);
                               end if;
                            end;
                         end if;
                      end;
+                     if Context.Supported and then Length (Right) > 0 then
+                        declare
+                           Base : constant Domain.Abstract_Int :=
+                             Eval.Integer_Value (Expr.F_Left, Context.State);
+                           Typ  : Libadalang.Analysis.Base_Type_Decl :=
+                             Node.As_Expr.P_Expression_Type;
+                        begin
+                           if not Libadalang.Analysis.Is_Null
+                                    (Eval.Bound_Type (Typ))
+                           then
+                              Typ := Eval.Bound_Type (Typ);
+                           end if;
+                           Typ := Typ.P_Base_Subtype;
+                           --  A type of a generic unit is a different type
+                           --  in each instance ("mod 2 ** N", N a formal).
+                           if Base.Known and then Base.Value in 2 .. 16
+                             and then Typ.P_Is_Int_Type
+                             and then not In_Generic_Unit (Typ)
+                           then
+                              return To_Unbounded_String
+                                ("(" & Function_Symbol
+                                   (Typ.P_Defining_Name,
+                                    "!pow" & Natural_Image (Natural (Base.Value))
+                                    & "!1I>I") &
+                                 " " & To_String (Right) & ")");
+                           end if;
+                        exception
+                           when others =>
+                              Mark_Unsupported
+                                (Context, Node, Unsupported_Operator);
+                              return Null_Unbounded_String;
+                        end;
+                     end if;
                      Mark_Unsupported (Context, Node, Unsupported_Operator);
                      return Null_Unbounded_String;
 
@@ -6671,6 +6812,13 @@ package body Adalang_Analyzer.VC_Prover is
       Assumed_Function := Oracle;
    end Set_Assumed_Function_Oracle;
 
+   Result_Contract : Result_Contract_Oracle := null;
+
+   procedure Set_Result_Contract_Oracle (Oracle : Result_Contract_Oracle) is
+   begin
+      Result_Contract := Oracle;
+   end Set_Result_Contract_Oracle;
+
    --  The function symbols of the calls Assumed_Function answers for.
    package Symbol_Sets is new Ada.Containers.Indefinite_Hashed_Sets
      (Element_Type        => String,
@@ -7049,6 +7197,269 @@ package body Adalang_Analyzer.VC_Prover is
          return Null_Unbounded_String;
    end Applied_Call_Term;
 
+   --  What the postcondition of the function Call calls says of Term, the
+   --  term of the call as a function of its arguments, added to the
+   --  assumptions of Context: "(=> Pre C)" for each conjunct C of the
+   --  postcondition, Pre the precondition ("true" without one), each
+   --  formal standing for its actual and F'Result for Term. Under its
+   --  precondition: where the call is not made, or made where the
+   --  precondition fails, nothing of it is known ("X >= 0 and then F (X) =
+   --  X"). Each formal is given an actual, a scalar its term in Context, a
+   --  composite the object it names, as for a call under proof; otherwise
+   --  nothing is assumed, nor where the precondition has no term. A
+   --  conjunct that has no term, or names X'Old, which the state of the
+   --  call would not give, is left out. The actuals are translated as
+   --  Applied_Call_Term translated them, to the same terms.
+   procedure Assume_Result_Contract
+     (Call    : Libadalang.Analysis.Name'Class;
+      Term    : Unbounded_String;
+      Context : in out Translation_Context)
+   is
+      Max_Formals   : constant := 16;
+      Function_Name : constant Libadalang.Analysis.Name := Called_Name (Call);
+      Pre    : Libadalang.Analysis.Expr;
+      Post   : Libadalang.Analysis.Expr;
+      Part   : Libadalang.Analysis.Basic_Decl;
+      Decl   : Libadalang.Analysis.Basic_Decl;
+      Result_Sort : Sort_Resolution;
+      type Bound_Kind is (Scalar, Composite);
+      Named  : array (1 .. Max_Formals) of Libadalang.Analysis.Ada_Node;
+      Twins  : array (1 .. Max_Formals) of Libadalang.Analysis.Ada_Node;
+      Kinds  : array (1 .. Max_Formals) of Bound_Kind := (others => Scalar);
+      Sorts  : array (1 .. Max_Formals) of Scalar_Sort :=
+        (others => Integer_Sort);
+      Terms  : array (1 .. Max_Formals) of Unbounded_String;
+      Places : array (1 .. Max_Formals) of Located_Object;
+      Count  : Natural := 0;
+
+      --  The formal of Part that has the name of Formal, which a
+      --  postcondition on Part names.
+      function Twin_Of (Formal : Libadalang.Analysis.Ada_Node)
+        return Libadalang.Analysis.Ada_Node
+      is
+         Name : constant String :=
+           Adalang_Analyzer.Text_Utils.Normalize_Rule_Name
+             (Adalang_Analyzer.Ada_Text.Node_Text (Formal));
+      begin
+         if Libadalang.Analysis.Is_Null (Part)
+           or else Libadalang.Analysis.Is_Null (Part.P_Subp_Spec_Or_Null)
+         then
+            return Libadalang.Analysis.No_Ada_Node;
+         end if;
+         for Param of Part.P_Subp_Spec_Or_Null.P_Params loop
+            for Id of Param.F_Ids loop
+               if Adalang_Analyzer.Text_Utils.Normalize_Rule_Name
+                    (Adalang_Analyzer.Ada_Text.Node_Text (Id)) = Name
+               then
+                  return Libadalang.Analysis.Ada_Node (Id);
+               end if;
+            end loop;
+         end loop;
+         return Libadalang.Analysis.No_Ada_Node;
+      end Twin_Of;
+
+      --  True where E names X'Old or X'Loop_Entry.
+      function Names_Earlier (E : Libadalang.Analysis.Ada_Node'Class)
+        return Boolean
+      is
+      begin
+         if Libadalang.Analysis.Is_Null (E) then
+            return False;
+         elsif E.Kind = Libadalang.Common.Ada_Attribute_Ref
+           and then Adalang_Analyzer.Text_Utils.Normalize_Rule_Name
+             (Adalang_Analyzer.Ada_Text.Node_Text
+                (E.As_Attribute_Ref.F_Attribute)) in "old" | "loop-entry"
+         then
+            return True;
+         end if;
+         for Index in 1 .. E.Children_Count loop
+            if Names_Earlier (E.Child (Index)) then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Names_Earlier;
+   begin
+      if Result_Contract = null
+        or else Context.Depth >= Max_Inline_Depth
+        or else Call.Kind not in Libadalang.Common.Ada_Expr
+      then
+         return;
+      end if;
+      Result_Sort := Expression_Sort (Call);
+      if not Result_Sort.Supported or else Result_Sort.Sort = Opaque_Sort then
+         return;
+      end if;
+      Result_Contract (Function_Name, Pre, Post, Part);
+      if Libadalang.Analysis.Is_Null (Post) then
+         return;
+      end if;
+      Decl := Function_Name.P_Referenced_Decl;
+      if Libadalang.Analysis.Is_Null (Decl)
+        or else Libadalang.Analysis.Is_Null (Decl.P_Subp_Spec_Or_Null)
+      then
+         return;
+      end if;
+
+      --  The actuals, in the caller's state.
+      for Pair of Function_Name.P_Call_Params loop
+         declare
+            Formal : constant Libadalang.Analysis.Defining_Name'Class :=
+              Libadalang.Analysis.Param (Pair);
+            Actual : constant Libadalang.Analysis.Expr'Class :=
+              Libadalang.Analysis.Actual (Pair);
+         begin
+            if Count = Max_Formals or else Formal_Is_Writable (Formal) then
+               return;
+            end if;
+            Count := Count + 1;
+            Named (Count) := Libadalang.Analysis.Ada_Node (Formal);
+            Twins (Count) := Twin_Of (Named (Count));
+            if Formal_Is_Composite (Formal) then
+               Kinds (Count) := Composite;
+               Places (Count) :=
+                 (if May_Slide (Formal, Actual) then Nowhere
+                  else Location (Actual, Context));
+               if Libadalang.Analysis.Is_Null (Places (Count).Object)
+                 or else Domain.Flow_Initialization
+                   (Context.State, Places (Count).Object) /= Domain.Bool_True
+               then
+                  return;
+               end if;
+            else
+               declare
+                  Info  : constant Sort_Resolution := Formal_Sort (Formal);
+                  Trial : Translation_Context := Context;
+               begin
+                  if not Info.Supported or else Info.Sort = Opaque_Sort then
+                     return;
+                  end if;
+                  Sorts (Count) := Info.Sort;
+                  Terms (Count) :=
+                    (if Info.Sort = Boolean_Sort
+                     then Boolean_Term (Actual, Trial)
+                     else Integer_Term (Actual, Trial));
+                  if not Trial.Supported or else Length (Terms (Count)) = 0
+                  then
+                     return;
+                  end if;
+                  Context := Trial;
+               end;
+            end if;
+         end;
+      end loop;
+
+      --  Every formal is given an actual.
+      declare
+         Formals : Natural := 0;
+      begin
+         for Param of Decl.P_Subp_Spec_Or_Null.P_Params loop
+            Formals := Formals + Param.F_Ids.Children_Count;
+         end loop;
+         if Formals /= Count then
+            return;
+         end if;
+      end;
+
+      declare
+         Callee : Translation_Context := Context;
+         Key    : constant Libadalang.Analysis.Ada_Node := Result_Key (Decl);
+         Guard  : Unbounded_String := To_Unbounded_String ("true");
+         Facts  : Assumption_Vectors.Vector;
+
+         procedure Bind
+           (Formal : Libadalang.Analysis.Ada_Node; Index : Positive) is
+         begin
+            if Libadalang.Analysis.Is_Null (Formal) then
+               return;
+            end if;
+            if Kinds (Index) = Composite then
+               Set_Object_Binding (Callee, Formal, Places (Index));
+            else
+               Set_Binding
+                 (Callee.Symbols,
+                  (Key => Plain_Key (Formal), Sort => Sorts (Index),
+                   Term => Terms (Index)));
+            end if;
+            Domain.Flow_Set_Initialized
+              (Callee.State, Formal, Domain.Bool_True);
+         end Bind;
+
+         procedure Each (E : Libadalang.Analysis.Expr) is
+         begin
+            if E.Kind = Libadalang.Common.Ada_Paren_Expr then
+               Each (E.As_Paren_Expr.F_Expr);
+            elsif E.Kind = Libadalang.Common.Ada_Bin_Op
+              and then E.As_Bin_Op.F_Op.Kind in
+                Libadalang.Common.Ada_Op_And | Libadalang.Common.Ada_Op_And_Then
+              and then Expression_Sort (E).Supported
+              and then Expression_Sort (E).Sort = Boolean_Sort
+            then
+               Each (E.As_Bin_Op.F_Left);
+               Each (E.As_Bin_Op.F_Right);
+            elsif not Names_Earlier (E) then
+               declare
+                  Trial : Translation_Context := Callee;
+                  Fact  : constant Unbounded_String := Boolean_Term (E, Trial);
+               begin
+                  if Trial.Supported and then Length (Fact) > 0
+                    and then To_String (Fact) /= "true"
+                  then
+                     Callee.Symbols.Roots := Trial.Symbols.Roots;
+                     Facts.Append ("(=> " & Guard & " " & Fact & ")");
+                  end if;
+               end;
+            end if;
+         end Each;
+      begin
+         if Libadalang.Analysis.Is_Null (Key) then
+            return;
+         end if;
+         Callee.Depth := Context.Depth + 1;
+         for Index in 1 .. Count loop
+            Bind (Named (Index), Index);
+            if Twins (Index) /= Named (Index) then
+               Bind (Twins (Index), Index);
+            end if;
+         end loop;
+         Set_Binding
+           (Callee.Symbols,
+            (Key => Plain_Key (Key), Sort => Result_Sort.Sort, Term => Term));
+         Domain.Flow_Set_Initialized (Callee.State, Key, Domain.Bool_True);
+
+         if not Libadalang.Analysis.Is_Null (Pre) then
+            declare
+               Trial : Translation_Context := Callee;
+            begin
+               Guard := Boolean_Term (Pre, Trial);
+               if not Trial.Supported or else Length (Guard) = 0 then
+                  return;
+               end if;
+               Callee.Symbols.Roots := Trial.Symbols.Roots;
+            end;
+         end if;
+         Each (Post);
+
+         Context.Symbols.Roots := Callee.Symbols.Roots;
+         Keep_Element_Links (Context, Callee);
+         for Fact of Facts loop
+            declare
+               Known : Boolean := False;
+            begin
+               for Item of Context.Symbols.Assumptions loop
+                  Known := Known or else Item = Fact;
+               end loop;
+               if not Known then
+                  Context.Symbols.Assumptions.Append (Fact);
+               end if;
+            end;
+         end loop;
+      end;
+   exception
+      when others =>
+         return;
+   end Assume_Result_Contract;
+
    function Call_Term
      (Call    : Libadalang.Analysis.Name'Class;
       Context : in out Translation_Context;
@@ -7108,6 +7519,7 @@ package body Adalang_Analyzer.VC_Prover is
       begin
          if Applied.Supported and then Length (Term) > 0 then
             Context := Applied;
+            Assume_Result_Contract (Call, Term, Context);
             return Term;
          end if;
       end;

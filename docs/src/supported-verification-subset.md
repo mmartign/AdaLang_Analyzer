@@ -1093,7 +1093,13 @@ for those of the renamed function by position. A power `B ** N` whose base
 has a known value and whose exponent is a numeral where the body is read --
 a formal bound to one, as `Bits` of `(if Bits < U64'Size then V < 2 **
 Bits)` is in `Fits_Into (V, 4)` -- is its value, of any size; in a modular
-type only below the modulus. `T'Pos (X)` is `X`, and `T'Val (N)` is
+type only below the modulus, which for a type declared `mod 2 ** K`, `K`
+63 or more (RecordFlux's `U64`), is above any value of at most 18 digits.
+With any other exponent, a power whose base is a known value from 2 to 16
+is a function of the exponent, one for each base and each base type that is
+not part of a generic unit: `2 ** Size` is the same value wherever `Size`
+is, and nothing else is known of it, not even that it is positive.
+`T'Pos (X)` is `X`, and `T'Val (N)` is
 `N`: an integer is its own position, and the term of an enumeration value is
 its position. `T'Min (L, R)` and `T'Max (L, R)` of an integer or an
 enumeration subtype are the lesser and the greater of `L` and `R`. Integer `/`, `mod`, and `rem` are translated only when the divisor
@@ -1364,7 +1370,8 @@ alone.
 
 Modular `+`, `-`, `*`, `**` and unary `-` are reduced by the modulus on both
 proof paths. When the modulus is not known (a `mod 2 ** 64` type, a formal or
-private type, a type that does not resolve), the result is unknown. In the
+private type, a type that does not resolve), the result is unknown, but for
+the powers above. In the
 scalar VC language a modular sum, difference or product by a constant is the
 term reduced with `mod`; the product of two unknown modular values is only
 known to be some value of the type, the same one for the same two operands.
@@ -1833,7 +1840,8 @@ GNATprove analyzes each instance of it. Once every unit of the run has
 been analyzed, `--verify` analyzes each generic unit once more for each
 instance of it in the run, a formal object of mode `in` having the value of
 its actual there and a formal scalar type being its actual subtype, for its
-range, its modulus and its size:
+range, its modulus, its size and its sort -- the values of `type Element is
+(<>)` given a modular type are integers:
 
 - The formals of the generic unit a child unit or a nested unit is part of
   have the actuals of the instance its own instance is given through
@@ -2049,8 +2057,9 @@ arguments have the same result. That is all the term says. `Has_Buffer
 (Ctx)` in the precondition of the subprogram under analysis proves the
 `Has_Buffer (Ctx)` that a callee's precondition asks, as long as `Ctx` has
 not changed in between; inside a precondition, `Valid (Ctx) and then Size
-(Ctx) > 0` proves the precondition `Valid (Ctx)` of `Size`. Nothing is known
-of the result beyond that, not even its subtype.
+(Ctx) > 0` proves the precondition `Valid (Ctx)` of `Size`. Beyond that, what
+is known of the result is what the callee's postcondition says of it (see
+below), not its subtype.
 
 A function of its arguments is one that
 
@@ -2120,6 +2129,31 @@ not translated through the body.
 A function that is not a function of its arguments is no term: the check
 that depends on it is `Unproved`, with the reason the callee could not be
 inlined.
+
+What the postcondition of a function of its arguments says is assumed of
+the term of a call where the function's precondition holds: each conjunct
+`C` of the postcondition, written with `and` or `and then`, is assumed as
+`Pre => C`, each formal standing for its actual and `F'Result` for the
+term. A call that is not made, or made where the precondition fails, gives
+nothing: in `X >= 0 and then F (X) = X` the postcondition of `F` says
+nothing where `X` is negative. RecordFlux's `Mask_Upper`, whose
+postcondition is `Fits_Into (Mask_Upper'Result, Mask)`, gives the call it
+is an actual of the `Fits_Into` that call's precondition asks; a
+postcondition `F'Result in 1 .. 100` gives the range check of the
+`Positive` object the call initializes. Nothing is assumed where a formal is
+left to its default; where the actual of a formal that is not a scalar is
+not an object, a component of one, or is not known to be initialized, or
+may slide; where the precondition has no term or is given by `Pre'Class` or
+a pragma; for an instance of a generic subprogram, a dispatching call, a
+callee under `SPARK_Mode => Off` or one declared inside the subprogram under
+analysis; nor where the precondition or the postcondition calls a function
+that may change state or is not taken to leave everything as it is, or
+names a formal of a generic unit, which would stand for the actual of every
+instance at once. A conjunct that has no term, or names `X'Old` or
+`X'Loop_Entry`, is left out. Whether the postcondition holds is the
+obligation of the callee's own verification, as for a procedure (see "The
+postcondition of a callee"). A call that is read through the body of an
+expression function needs none of this: the body says what the result is.
 
 When the callee of a call under proof has a formal that is not a scalar,
 the formal stands for the actual's value. On a recursive call, where the

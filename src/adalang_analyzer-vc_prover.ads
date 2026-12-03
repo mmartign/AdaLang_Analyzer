@@ -293,6 +293,21 @@ package Adalang_Analyzer.VC_Prover is
    --  formula has one is not refuted. Without an oracle there are none.
    procedure Set_Assumed_Function_Oracle (Oracle : Function_Oracle);
 
+   --  What a call of a function of its arguments assumes of its result:
+   --  the callee's precondition Pre and postcondition Post, on the
+   --  declaration the call resolves to or the one it completes (Part, null
+   --  when there is none). Post is null when there is nothing to assume,
+   --  Pre when there is no precondition. Each conjunct of the postcondition
+   --  is assumed of the call's term where the precondition holds, the
+   --  formals standing for the actuals. Without an oracle nothing is.
+   type Result_Contract_Oracle is access procedure
+     (Call : Libadalang.Analysis.Name'Class;
+      Pre  : out Libadalang.Analysis.Expr;
+      Post : out Libadalang.Analysis.Expr;
+      Part : out Libadalang.Analysis.Basic_Decl);
+
+   procedure Set_Result_Contract_Oracle (Oracle : Result_Contract_Oracle);
+
    --  Which objects have relaxed initialization (SPARK RM 6.10). A part of
    --  one, read in the expression being decided, is taken as having a
    --  value whatever the state says of the whole object: that read is
