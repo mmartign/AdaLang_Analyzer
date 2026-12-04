@@ -6,7 +6,8 @@ repository can be used without a commercial agreement.
 
 Programs that need the tool inside a certified lifecycle need more than the
 software. They need its tool qualification under DO-330, a tool confidence
-level under ISO 26262, or a T2 justification under EN 50128. That takes
+level under ISO 26262, a T2 justification under EN 50128, or the
+justification ECSS-Q-ST-80C asks for the tools of a space project. That takes
 material packaged for one frozen version of the tool, in the configuration
 the project uses, and it has to keep being maintained. [Spazio
 IT](https://spazioit.com/), which develops and maintains the analyzer,
@@ -54,6 +55,14 @@ substitute for it.
   tool specification and the evidence of its validation that §6.7.4 asks of
   a T2 tool, mapped to the
   [EN 50128 compliance matrix](en50128-rail-compliance-matrix.md).
+- **ECSS-Q-ST-80C.** A space project identifies the methods and tools it
+  uses, agrees them with its customer, and justifies their choice. For the
+  analyzer used as a verification tool, at the software criticality
+  category of the project, the kit includes the tool's specification for
+  the functions the project uses, the evidence of its validation in the
+  operational environment, and the configuration identification of the
+  tool. No ECSS compliance matrix is published here: the kit relates the
+  analyzer's checks to the project's own verification requirements.
 
 Every kit includes an analysis of the tool's failure modes: what an
 undetected malfunction of each tool function could do, and which

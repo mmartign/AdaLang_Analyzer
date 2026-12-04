@@ -342,7 +342,7 @@ Analyzer into a dependable part of their engineering lifecycle.
 | Enterprise support | Obtain a maintained support path, issue triage, upgrade guidance, and continuity for long-lived programs. |
 | Custom rule development | Encode company, program, or review-board policies directly in the analyzer and its evidence gates. |
 | SPARK adoption | Assess proof readiness, prioritize components, improve contracts, and design the handoff into GNATprove. |
-| Qualification assistance | Build project-specific plans and evidence for DO-330, DO-178C, ISO 26262 TCL3, and related assurance contexts. |
+| Qualification assistance | Build project-specific plans and evidence for DO-330, DO-178C, ISO 26262 TCL3, ECSS, and related assurance contexts. |
 | Qualification and validation kits | Receive the tool qualification data and a re-runnable validation suite for one frozen release in your configuration, maintained for the program's lifetime ([details](https://mmartign.github.io/AdaLang_Analyzer/commercial-offering.html)). |
 | Training | Equip developers and reviewers to use static analysis, Ada/SPARK contracts, and formal methods effectively. |
 

@@ -34,7 +34,7 @@ This is the reference and assurance documentation:
   the [benchmark and quality evidence](evidence.md).
 - **Commercial support** — the [qualification and validation
   kits](commercial-offering.md) Spazio IT supplies for programs that use the
-  analyzer under DO-178C / DO-330, ISO 26262 or EN 50128.
+  analyzer under DO-178C / DO-330, ISO 26262, EN 50128 or ECSS.
 
 ## Where to start
 
