@@ -2059,8 +2059,8 @@ package body Adalang_Analyzer.VC_Prover is
       Limits     : Eval.Index_Limits;
       Tag        : String;
       First      : out Unbounded_String;
-      Last       : out Unbounded_String;
-      Length     : out Unbounded_String)
+      Last       : out Unbounded_String;  --  adalang-analyzer: ignore Swappable_Parameters
+      Length     : out Unbounded_String)  --  adalang-analyzer: ignore Swappable_Parameters
    is
       Key         : constant Symbol_Key := Plain_Key (Object_Key);
       First_Name  : constant String := Root_Name (Key, "af" & Tag);
@@ -10131,8 +10131,9 @@ package body Adalang_Analyzer.VC_Prover is
             end loop;
          end Skip_Spaces;
 
-         --  The symbol or numeral at Position, which it moves past.
-         function Atom return String is
+         --  Moves past the symbol or numeral at Position; Text is what it
+         --  moved past.
+         procedure Read_Atom (Text : out Unbounded_String) is
             Start : constant Natural := Position;
          begin
             if Position <= Term'Last and then Term (Position) = '|' then
@@ -10149,49 +10150,52 @@ package body Adalang_Analyzer.VC_Prover is
                   Position := Position + 1;
                end loop;
             end if;
-            return Term (Start .. Natural'Min (Position - 1, Term'Last));
-         end Atom;
+            Text := To_Unbounded_String
+              (Term (Start .. Natural'Min (Position - 1, Term'Last)));
+         end Read_Atom;
 
-         --  Reads the term at Position; True when it is a constant: a
-         --  numeral, or a sum, difference or product of constants.
-         function Constant_Term return Boolean is
+         --  Moves past the term at Position; Is_Constant is True when it is
+         --  a constant: a numeral, or a sum, difference or product of
+         --  constants.
+         procedure Read_Term (Is_Constant : out Boolean) is
+            Text : Unbounded_String;
          begin
             Skip_Spaces;
             if Position > Term'Last then
                Linear := False;
-               return False;
+               Is_Constant := False;
+               return;
             elsif Term (Position) /= '(' then
-               declare
-                  Text : constant String := Atom;
-               begin
-                  return Text'Length > 0
-                    and then (for all Item of Text => Item in '0' .. '9');
-               end;
+               Read_Atom (Text);
+               Is_Constant := Length (Text) > 0
+                 and then (for all Item of To_String (Text) =>
+                             Item in '0' .. '9');
+               return;
             end if;
             Position := Position + 1;
             Skip_Spaces;
+            if Position > Term'Last or else Term (Position) /= '(' then
+               Read_Atom (Text);
+            end if;
             declare
-               Head    : constant String :=
-                 (if Position <= Term'Last and then Term (Position) = '('
-                  then "" else Atom);
-               Fixed   : Boolean := Head in "+" | "-" | "*";
-               Varying : Natural := 0;
-               Operand : Natural := 0;
+               Head             : constant String := To_String (Text);
+               Fixed            : Boolean := Head in "+" | "-" | "*";
+               Varying          : Natural := 0;
+               Operand          : Natural := 0;
+               Constant_Operand : Boolean;
             begin
                if Head = "" then
-                  --  An indexed head, (_ ...): read as a term.
-                  declare
-                     Ignore : constant Boolean := Constant_Term;
-                  begin
-                     Fixed := False;
-                  end;
+                  --  An indexed head, (_ ...): read as a term; what it
+                  --  heads is not a constant (Fixed is False already).
+                  Read_Term (Constant_Operand);
                end if;
                loop
                   Skip_Spaces;
                   exit when Position > Term'Last
                     or else Term (Position) = ')';
                   Operand := Operand + 1;
-                  if not Constant_Term then
+                  Read_Term (Constant_Operand);
+                  if not Constant_Operand then
                      Fixed := False;
                      Varying := Varying + 1;
                      if Operand > 1 and then Head in "div" | "mod" | "rem" | "/"
@@ -10208,19 +10212,23 @@ package body Adalang_Analyzer.VC_Prover is
                if Head = "*" and then Varying > 1 then
                   Linear := False;
                end if;
-               return Fixed;
+               Is_Constant := Fixed;
             end;
-         end Constant_Term;
+         end Read_Term;
 
-         Ignore : constant Boolean := Constant_Term;
+         Whole_Constant : Boolean;
       begin
+         --  Only where the read ends and Linear matter here.
+         Read_Term (Whole_Constant);  --  adalang-analyzer: ignore Dead_Store
          Skip_Spaces;
          return Linear and then Position > Term'Last;
       end Is_Linear;
 
       Nonlinear : Boolean := False;
 
-      procedure Say (Attribute, Relation : String; Term : Unbounded_String)
+      procedure Say
+        (Attribute, Relation : String;  --  adalang-analyzer: ignore Swappable_Parameters
+         Term                : Unbounded_String)
       is
       begin
          if Length (Term) > 0 and then not Is_Linear (To_String (Term)) then
@@ -10233,12 +10241,22 @@ package body Adalang_Analyzer.VC_Prover is
          end if;
       end Say;
 
-      --  The two bounds Low .. High are written with, read where the
-      --  declaration is elaborated; nothing where either has no term.
-      procedure Say_Range (Low, High : Libadalang.Analysis.Expr) is
-         Trial : Translation_Context := Context;
-         First : constant Unbounded_String := Integer_Term (Low, Trial);
-         Last  : constant Unbounded_String := Integer_Term (High, Trial);
+      --  The bounds of the array Name names -- an object, a parameter or
+      --  what an access value designates -- or, without a Name, the two
+      --  bounds Low .. High are written with, read where the declaration
+      --  is elaborated; nothing where either has no term.
+      procedure Say_Bounds
+        (Name      : Libadalang.Analysis.Name := Libadalang.Analysis.No_Name;
+         Low, High : Libadalang.Analysis.Expr := Libadalang.Analysis.No_Expr)
+      is
+         Of_Name : constant Boolean := not Libadalang.Analysis.Is_Null (Name);
+         Trial   : Translation_Context := Context;
+         First   : constant Unbounded_String :=
+           (if Of_Name then Array_Attribute_Term (Name, "first", Name, Trial)
+            else Integer_Term (Low, Trial));
+         Last    : constant Unbounded_String :=
+           (if Of_Name then Array_Attribute_Term (Name, "last", Name, Trial)
+            else Integer_Term (High, Trial));
       begin
          if Trial.Supported and then Length (First) > 0
            and then Length (Last) > 0
@@ -10247,25 +10265,7 @@ package body Adalang_Analyzer.VC_Prover is
             Say ("first", "=", First);
             Say ("last", "=", Last);
          end if;
-      end Say_Range;
-
-      --  The bounds of the array Name names: an object, a parameter or
-      --  what an access value designates.
-      procedure Say_Bounds_Of (Name : Libadalang.Analysis.Name) is
-         Trial : Translation_Context := Context;
-         First : constant Unbounded_String :=
-           Array_Attribute_Term (Name, "first", Name, Trial);
-         Last  : constant Unbounded_String :=
-           Array_Attribute_Term (Name, "last", Name, Trial);
-      begin
-         if Trial.Supported and then Length (First) > 0
-           and then Length (Last) > 0
-         then
-            Context := Trial;
-            Say ("first", "=", First);
-            Say ("last", "=", Last);
-         end if;
-      end Say_Bounds_Of;
+      end Say_Bounds;
 
       --  True for a term that is an integer literal.
       function Is_Numeral (Term : String) return Boolean is
@@ -10287,6 +10287,8 @@ package body Adalang_Analyzer.VC_Prover is
         (Predicate : Libadalang.Analysis.Expr;
          Owner     : Libadalang.Analysis.Ada_Node)
       is
+         Said : constant Natural := Count;
+
          --  True where Decl, what a name in Predicate refers to, is the
          --  current instance of the subtype: the declaration of the subtype,
          --  or the object Libadalang has stand for the current instance,
@@ -10391,7 +10393,8 @@ package body Adalang_Analyzer.VC_Prover is
          end if;
       exception
          when others =>
-            null;
+            --  A predicate that cannot be read whole says nothing.
+            Count := Said;
       end Say_Predicate;
 
       --  False where the declaration can be elaborated more than once in
@@ -10434,6 +10437,16 @@ package body Adalang_Analyzer.VC_Prover is
          end loop;
          return False;
       end Elaborated_Once;
+
+      --  True where Array_Type has a second index: Libadalang may raise
+      --  rather than give none for an array of one dimension.
+      function Has_Second_Index return Boolean is
+      begin
+         return not Libadalang.Analysis.Is_Null (Array_Type.P_Index_Type (1));
+      exception
+         when others =>
+            return False;
+      end Has_Second_Index;
    begin
       if not State.Supported
         or else Libadalang.Analysis.Is_Null (Object)
@@ -10457,14 +10470,9 @@ package body Adalang_Analyzer.VC_Prover is
       then
          return State;
       end if;
-      begin
-         if not Libadalang.Analysis.Is_Null (Array_Type.P_Index_Type (1)) then
-            return State;
-         end if;
-      exception
-         when others =>
-            null;
-      end;
+      if Has_Second_Index then
+         return State;
+      end if;
 
       if Type_Expr.Kind in Libadalang.Common.Ada_Subtype_Indication_Range
         and then not Libadalang.Analysis.Is_Null
@@ -10495,7 +10503,9 @@ package body Adalang_Analyzer.VC_Prover is
               and then Item.As_Bin_Op.F_Op.Kind =
                 Libadalang.Common.Ada_Op_Double_Dot
             then
-               Say_Range (Item.As_Bin_Op.F_Left, Item.As_Bin_Op.F_Right);
+               Say_Bounds
+                 (Low  => Item.As_Bin_Op.F_Left,
+                  High => Item.As_Bin_Op.F_Right);
             elsif Item.Kind = Libadalang.Common.Ada_Attribute_Ref
               and then Item.As_Attribute_Ref.F_Args.Children_Count = 0
               and then Adalang_Analyzer.Text_Utils.Normalize_Rule_Name
@@ -10503,7 +10513,7 @@ package body Adalang_Analyzer.VC_Prover is
                    (Item.As_Attribute_Ref.F_Attribute)) = "range"
             then
                --  X'Range: the bounds of X.
-               Say_Bounds_Of (Item.As_Attribute_Ref.F_Prefix);
+               Say_Bounds (Name => Item.As_Attribute_Ref.F_Prefix);
             end if;
          end;
       elsif not Array_Type.P_Is_Definite_Subtype (Decl)
@@ -10529,8 +10539,9 @@ package body Adalang_Analyzer.VC_Prover is
                     and then Bounds.As_Bin_Op.F_Op.Kind =
                       Libadalang.Common.Ada_Op_Double_Dot
                   then
-                     Say_Range
-                       (Bounds.As_Bin_Op.F_Left, Bounds.As_Bin_Op.F_Right);
+                     Say_Bounds
+                       (Low  => Bounds.As_Bin_Op.F_Left,
+                        High => Bounds.As_Bin_Op.F_Right);
                   end if;
                end;
             elsif Value.Kind in Libadalang.Common.Ada_Identifier
@@ -10545,7 +10556,7 @@ package body Adalang_Analyzer.VC_Prover is
                                (Value.As_Explicit_Deref.F_Prefix)))
             then
                --  An array object, or what an access value designates.
-               Say_Bounds_Of (Value.As_Name);
+               Say_Bounds (Name => Value.As_Name);
             elsif (Value.Kind = Libadalang.Common.Ada_Attribute_Ref
                    or else
                      (Value.Kind = Libadalang.Common.Ada_Call_Expr
