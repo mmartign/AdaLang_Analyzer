@@ -2,8 +2,6 @@
 --
 --  Copyright (C) 2026, Spazio IT
 --
---  Developed, validated, and maintained by Spazio IT.
---
 --  SPDX-License-Identifier: GPL-3.0-or-later
 
 with Ada.Containers.Indefinite_Hashed_Maps;

@@ -2,16 +2,22 @@ AdaLang Analyzer
 ================
 
 AdaLang Analyzer is an independent static-analysis product developed,
-extended, validated, maintained, and supported by Spazio IT.
+validated, maintained, and supported by Spazio IT.
 
-The project contains code derived from AdaCore's open-source
-libadalang-tools project. Copyright notices and licensing terms applicable
-to inherited material are preserved in the relevant source files.
+AdaLang Analyzer uses AdaCore's Libadalang, a separate library distributed
+under the Apache License 2.0 with LLVM Exceptions, to parse and resolve Ada
+sources. It contains no source code from Libadalang, libadalang-tools,
+GNATcheck, or GNATprove.
 
 The opt-in coding-standard checks follow the documented and observed
 behaviour of the corresponding rules of AdaCore's GNATcheck, which is
-distributed under the GNU General Public License version 3. They are an
-independent implementation in Ada; no GNATcheck source code is included.
+distributed under the GNU General Public License version 3. Several of them
+report a finding with the same short message as the GNATcheck rule, so that
+the two tools' findings read alike. They are an independent implementation
+in Ada; no GNATcheck source code is included.
+
+The --gnatprove-log option reads a GNATprove log by the check names that
+GNATprove writes in it. GNATprove itself is neither included nor run.
 
 AdaLang Analyzer is not endorsed, sponsored, or officially supported by
 AdaCore.

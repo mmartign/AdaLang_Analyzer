@@ -260,11 +260,11 @@ it locally. Project history is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Independence and lineage
 
-AdaLang Analyzer is built on AdaCore's open-source Libadalang semantic engine
-and derives from the open-source `libadalang-tools` codebase. It is an
-independent project maintained solely by Spazio IT and is not endorsed,
-sponsored, or officially supported by AdaCore. “Libadalang” and “AdaCore” are
-trademarks of AdaCore.
+AdaLang Analyzer is built on AdaCore's open-source Libadalang semantic engine,
+which it uses as a library; it contains no code from `libadalang-tools`,
+GNATcheck, or GNATprove. It is an independent project maintained solely by
+Spazio IT and is not endorsed, sponsored, or officially supported by AdaCore.
+“Libadalang” and “AdaCore” are trademarks of AdaCore.
 
 GNATprove is a separate tool of AdaCore. AdaLang Analyzer does not include
 it or run it; `--gnatprove-log` reads a log the user produced with their
@@ -369,8 +369,9 @@ reported per [SECURITY.md](SECURITY.md) rather than as a public issue.
 
 This project is distributed under the
 [GNU General Public License, version 3 or later](LICENSE)
-(`GPL-3.0-or-later`). Files inherited from AdaCore retain their original
-copyright and license notices.
+(`GPL-3.0-or-later`). Every source file of the analyzer, in `src/`, carries
+the same header: the Spazio IT copyright notice and that SPDX license
+identifier.
 
 Libadalang is a separate dependency distributed under the Apache License 2.0
 with LLVM Exceptions (`Apache-2.0 WITH LLVM-exception`). Its license does not

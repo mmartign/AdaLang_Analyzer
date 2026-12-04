@@ -5,6 +5,27 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The license headers are normalized: every source file in `src/` (and the
+  test and benchmark helper programs) now carries the same five-line header
+  with the Spazio IT copyright notice and `SPDX-License-Identifier:
+  GPL-3.0-or-later`. The first source file, started in 2026 in a checkout of
+  AdaCore's libadalang-tools, was given AdaCore's short copyright template,
+  and 36 files split from it kept a `Copyright (C) 2024, AdaCore` line and a
+  "derived from libadalang-tools" note. A comparison of the sources against
+  the full history of libadalang-tools (18,301 file versions), GNATcheck and
+  LKQL, GNATprove (spark2014 and its release), the Ada Language Server,
+  GNATdoc, Libadalang, Langkit, GNATCOLL, GPR, XML/Ada, VSS and the GNAT run
+  time found no code taken from them: the only shared sequences are the
+  subprogram profiles Libadalang's unit-provider interface requires, and
+  common Ada idioms. NOTICE and README now say so. They also record that
+  several coding-standard checks use the same short messages as the
+  corresponding GNATcheck rules, and that `--gnatprove-log` matches
+  GNATprove's check names.
+
 ## [1.17.10] - 2026-12-03
 
 Case choices and function postconditions: in an alternative of a `case`
