@@ -5630,6 +5630,78 @@ package body Adalang_Analyzer.Flow_Interp is
       return Predicate_Maps.Element (Position);
    end Subtype_Predicates;
 
+   --  The predicates of the result subtype of the function Value calls,
+   --  where the callee keeps the rules of SPARK, which then has the result
+   --  satisfy them; none for any other value.
+   --  True when Call is to an expression function that is SPARK code and
+   --  declares itself (no separate declaration), not through a dispatching
+   --  call: the predicate of its result subtype holds of what it returns,
+   --  as for any other function, its check being the function's own.
+   function Is_SPARK_Expression_Function
+     (Call : Libadalang.Analysis.Name'Class) return Boolean
+   is
+      Decl : constant Libadalang.Analysis.Basic_Decl :=
+        Call_Declaration (Call);
+   begin
+      return not Libadalang.Analysis.Is_Null (Decl)
+        and then Decl.Kind = Libadalang.Common.Ada_Expr_Function
+        and then not Call.P_Is_Dispatching_Call
+        and then In_SPARK_Code (Decl);
+   exception
+      when others =>
+         return False;
+   end Is_SPARK_Expression_Function;
+
+   function Result_Predicates
+     (Value : Libadalang.Analysis.Expr)
+      return Libadalang.Analysis.Ada_Node_Array
+   is
+      None : Libadalang.Analysis.Ada_Node_Array (1 .. 0);
+      Item : Libadalang.Analysis.Expr := Value;
+      Decl : Libadalang.Analysis.Basic_Decl;
+   begin
+      if Libadalang.Analysis.Is_Null (Item) then
+         return None;
+      end if;
+      while Item.Kind = Libadalang.Common.Ada_Paren_Expr loop
+         Item := Item.As_Paren_Expr.F_Expr;
+      end loop;
+      if Item.Kind not in Libadalang.Common.Ada_Call_Expr
+                        | Libadalang.Common.Ada_Identifier
+                        | Libadalang.Common.Ada_Dotted_Name
+        or else
+          (Item.Kind = Libadalang.Common.Ada_Call_Expr
+           and then Item.As_Call_Expr.P_Kind /= Libadalang.Common.Call)
+        or else not (Callee_Keeps_SPARK_Rules (Item.As_Name)
+                     or else Is_SPARK_Expression_Function (Item.As_Name))
+      then
+         return None;
+      end if;
+      Decl := Call_Declaration (Item.As_Name);
+      if Libadalang.Analysis.Is_Null (Decl.P_Subp_Spec_Or_Null)
+        or else Libadalang.Analysis.Is_Null
+                  (Decl.P_Subp_Spec_Or_Null.P_Returns)
+      then
+         return None;
+      end if;
+      declare
+         Found  : constant Predicate_Vectors.Vector :=
+           Subtype_Predicates
+             (Decl.P_Subp_Spec_Or_Null.P_Returns.P_Designated_Type_Decl);
+         Result : Libadalang.Analysis.Ada_Node_Array
+           (1 .. Natural (Found.Length));
+      begin
+         for Index in Result'Range loop
+            Result (Index) :=
+              Libadalang.Analysis.Ada_Node (Found.Element (Index));
+         end loop;
+         return Result;
+      end;
+   exception
+      when others =>
+         return None;
+   end Result_Predicates;
+
    --  A predicate of the subtype of a component, and the path of that
    --  component (".c", ".c.d") in the object.
    type Component_Predicate is record
@@ -15677,6 +15749,22 @@ package body Adalang_Analyzer.Flow_Interp is
                      Output_Symbols :=
                        Owning_Parts_After_Declaration
                          (Source.As_Object_Decl, Output_Symbols, Output);
+                     --  The bounds of an array object: those its index
+                     --  constraint or its initial value gives it.
+                     declare
+                        Predicates : constant
+                          Libadalang.Analysis.Ada_Node_Array :=
+                            Result_Predicates
+                              (Source.As_Object_Decl.F_Default_Expr);
+                     begin
+                        for Name of Source.As_Object_Decl.F_Ids loop
+                           Output_Symbols :=
+                             VC.With_Declared_Bounds
+                               (Output_Symbols,
+                                Libadalang.Analysis.Ada_Node (Name),
+                                Source.As_Object_Decl, Input, Predicates);
+                        end loop;
+                     end;
                   end if;
                end if;
 

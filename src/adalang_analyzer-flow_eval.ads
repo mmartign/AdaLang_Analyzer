@@ -363,6 +363,20 @@ package Adalang_Analyzer.Flow_Eval is
       Of_Type : Abstract_Range := Unknown_Range;
    end record;
 
+   function Type_Index_Limits
+     (Array_Type : Libadalang.Analysis.Base_Type_Decl;
+      Dimension  : Positive;
+      Origin     : Libadalang.Analysis.Ada_Node'Class) return Index_Limits;
+   --  As Array_Index_Limits, for an array of type Array_Type, Origin the
+   --  node whose view of the type is taken.
+
+   function Object_Declaration_Range
+     (Decl      : Libadalang.Analysis.Basic_Decl;
+      Dimension : Positive;
+      State     : Flow_State) return Abstract_Range;
+   --  As Array_Object_Index_Range, for a name of the object Decl declares:
+   --  the bounds of its Dimension-th index its declaration fixes.
+
    function Array_Index_Limits
      (Prefix    : Libadalang.Analysis.Ada_Node'Class;
       Dimension : Positive) return Index_Limits;

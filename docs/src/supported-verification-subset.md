@@ -213,6 +213,31 @@ object initialized from one, from a call or from an aggregate) proves only
 in the own-range loop form or against those symbols: its index subtype says
 what its bounds may be, not what they are.
 
+In SPARK code, the symbols of a one-dimensional local array are tied to
+what its declaration gives, read where the declaration is elaborated: the
+two bounds of its index constraint, `L .. H` or `X'Range`
+(`Buffer : Bytes (0 .. Buffer_Size - 1)`), and for an object of an
+unconstrained subtype those of its initial value -- the bounds a slice is
+written with (`Data : constant Bytes := Buffer (First .. Last)`), those of
+an array object or of what an access value designates, 1 as the first
+bound of an image, and what the predicate of the result subtype of a
+function it is a call of, an expression function too, says of the bounds
+or the length of the current instance against a static value (`StringF1'First = 1`,
+`StringF1L12'Last <= 12`), where the callee is SPARK code. Nothing is
+tied for an array one of whose bounds is a product of two values neither
+of which is static, nor a division by such a value
+(`CV_N : Byte_Array (1 .. CV_Size_Bytes * N)`): in the context of every
+check that follows, a nonlinear fact can keep a solver from a proof it
+finds without it, and so could the other bound alone. Nothing is tied for
+a declaration in a loop or in a body with a `goto` either: elaborated
+again, it is a new object with bounds of its own, under the same symbols.
+
+The array an access value designates, `X.all`, has the bounds and the
+length `X'First`, `X'Last` and `X'Length` give (see
+[Dereferences](#dereferences)): `Ctx.Buffer.all (Ctx.First .. Ctx.Last)`
+is within the buffer where a precondition places `Ctx.First` and
+`Ctx.Last` between `Ctx.Buffer'First` and `Ctx.Buffer'Last`.
+
 **The bounds of a target slice.** A slice that is the target of an
 assignment, `A (L .. H) := ...`, has an index check at `L` and one at `H`,
 where GNATprove has them, besides the [range check](#range) of the slice at

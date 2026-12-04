@@ -4134,22 +4134,15 @@ package body Adalang_Analyzer.Flow_Eval is
          return Unknown_Range;
    end Declared_Index_Range;
 
-   function Array_Index_Limits
-     (Prefix    : Libadalang.Analysis.Ada_Node'Class;
-      Dimension : Positive) return Index_Limits
+   function Type_Index_Limits
+     (Array_Type : Libadalang.Analysis.Base_Type_Decl;
+      Dimension  : Positive;
+      Origin     : Libadalang.Analysis.Ada_Node'Class) return Index_Limits
    is
-      Array_Type : Libadalang.Analysis.Base_Type_Decl;
       Index      : Libadalang.Analysis.Base_Type_Decl;
       Root       : Libadalang.Analysis.Base_Type_Decl;
       Result     : Index_Limits;
    begin
-      if Libadalang.Analysis.Is_Null (Prefix)
-        or else Prefix.Kind not in Libadalang.Common.Ada_Expr
-      then
-         return Result;
-      end if;
-
-      Array_Type := Prefix.As_Expr.P_Expression_Type;
       if Libadalang.Analysis.Is_Null (Array_Type)
         or else not Array_Type.P_Is_Array_Type
       then
@@ -4164,7 +4157,7 @@ package body Adalang_Analyzer.Flow_Eval is
       end if;
       Result.Within := Type_Range (Index, Empty_Flow_State);
 
-      Root := Index.P_Root_Type (Prefix);
+      Root := Index.P_Root_Type (Origin);
       if Libadalang.Analysis.Is_Null (Root) then
          return Result;
       end if;
@@ -4186,12 +4179,31 @@ package body Adalang_Analyzer.Flow_Eval is
    exception
       when others =>
          return (others => <>);
+   end Type_Index_Limits;
+
+   function Array_Index_Limits
+     (Prefix    : Libadalang.Analysis.Ada_Node'Class;
+      Dimension : Positive) return Index_Limits
+   is
+   begin
+      if Libadalang.Analysis.Is_Null (Prefix)
+        or else Prefix.Kind not in Libadalang.Common.Ada_Expr
+      then
+         return (others => <>);
+      end if;
+      return Type_Index_Limits
+        (Prefix.As_Expr.P_Expression_Type, Dimension, Prefix);
+   exception
+      when others =>
+         return (others => <>);
    end Array_Index_Limits;
 
-   function Array_Object_Index_Range
-     (Prefix    : Libadalang.Analysis.Ada_Node'Class;
+   procedure Declared_Object_Bounds
+     (Decl      : Libadalang.Analysis.Basic_Decl;
       Dimension : Positive;
-      State     : Flow_State) return Abstract_Range
+      State     : Flow_State;
+      Bounds    : out Abstract_Range;
+      Final     : out Boolean)
    is
       Type_Expr : Libadalang.Analysis.Type_Expr :=
         Libadalang.Analysis.No_Type_Expr;
@@ -4208,7 +4220,7 @@ package body Adalang_Analyzer.Flow_Eval is
       begin
          if Libadalang.Analysis.Is_Null (Designated)
            or else not Designated.P_Is_Array_Type
-           or else Designated.P_Is_Definite_Subtype (Prefix)
+           or else Designated.P_Is_Definite_Subtype (Decl)
          then
             return Unknown_Range;
          end if;
@@ -4237,8 +4249,8 @@ package body Adalang_Analyzer.Flow_Eval is
             end;
          elsif Value.Kind = Libadalang.Common.Ada_Identifier
            and then not Libadalang.Analysis."="
-             (Libadalang.Analysis.Ada_Node (Value),
-              Libadalang.Analysis.Ada_Node (Prefix))
+             (Libadalang.Analysis.Ada_Node (Value.As_Name.P_Referenced_Decl),
+              Libadalang.Analysis.Ada_Node (Decl))
          then
             return Array_Object_Index_Range (Value, Dimension, State);
          elsif Dimension = 1
@@ -4316,6 +4328,78 @@ package body Adalang_Analyzer.Flow_Eval is
             return Unknown_Range;
       end Initial_Value_Range;
    begin
+      Bounds := Unknown_Range;
+      Final := False;
+      if not Libadalang.Analysis.Is_Null (Decl) then
+         if Decl.Kind in Libadalang.Common.Ada_Object_Decl_Range then
+            Type_Expr := Decl.As_Object_Decl.F_Type_Expr;
+            if Libadalang.Analysis.Is_Null
+                 (Decl.As_Object_Decl.F_Renaming_Clause)
+            then
+               Initial := Decl.As_Object_Decl.F_Default_Expr;
+            end if;
+         elsif Decl.Kind = Libadalang.Common.Ada_Component_Decl then
+            Type_Expr :=
+              Decl.As_Component_Decl.F_Component_Def.F_Type_Expr;
+         end if;
+      end if;
+
+      if not Libadalang.Analysis.Is_Null (Type_Expr)
+        and then Type_Expr.Kind in
+          Libadalang.Common.Ada_Subtype_Indication_Range
+        and then not Libadalang.Analysis.Is_Null
+          (Type_Expr.As_Subtype_Indication.F_Constraint)
+      then
+         Bounds := Index_Constraint_Range
+           (Type_Expr.As_Subtype_Indication.F_Constraint, Dimension, State);
+         Final := True;
+      elsif not Libadalang.Analysis.Is_Null (Type_Expr)
+        and then not Libadalang.Analysis.Is_Null (Initial)
+      then
+         Bounds := Initial_Value_Range;
+      end if;
+   exception
+      when others =>
+         Bounds := Unknown_Range;
+         Final := False;
+   end Declared_Object_Bounds;
+
+   function Object_Declaration_Range
+     (Decl      : Libadalang.Analysis.Basic_Decl;
+      Dimension : Positive;
+      State     : Flow_State) return Abstract_Range
+   is
+      Bounds : Abstract_Range;
+      Final  : Boolean;
+   begin
+      Declared_Object_Bounds (Decl, Dimension, State, Bounds, Final);
+      if Final or else Bounds.Has_Low or else Bounds.Has_High then
+         return Bounds;
+      elsif Decl.Kind not in Libadalang.Common.Ada_Object_Decl_Range then
+         return Unknown_Range;
+      end if;
+      declare
+         Array_Type : constant Libadalang.Analysis.Base_Type_Decl :=
+           Decl.As_Object_Decl.F_Type_Expr.P_Designated_Type_Decl;
+      begin
+         if Libadalang.Analysis.Is_Null (Array_Type)
+           or else not Array_Type.P_Is_Array_Type
+         then
+            return Unknown_Range;
+         end if;
+         return Array_Index_Range (Array_Type, Dimension, State);
+      end;
+   exception
+      when others =>
+         return Unknown_Range;
+   end Object_Declaration_Range;
+
+   function Array_Object_Index_Range
+     (Prefix    : Libadalang.Analysis.Ada_Node'Class;
+      Dimension : Positive;
+      State     : Flow_State) return Abstract_Range
+   is
+   begin
       if Libadalang.Analysis.Is_Null (Prefix)
         or else Prefix.Kind not in Libadalang.Common.Ada_Expr
       then
@@ -4329,44 +4413,16 @@ package body Adalang_Analyzer.Flow_Eval is
                       | Libadalang.Common.Ada_Dotted_Name
       then
          declare
-            Decl : constant Libadalang.Analysis.Basic_Decl :=
-              Prefix.As_Name.P_Referenced_Decl;
+            Bounds : Abstract_Range;
+            Final  : Boolean;
          begin
-            if not Libadalang.Analysis.Is_Null (Decl) then
-               if Decl.Kind in Libadalang.Common.Ada_Object_Decl_Range then
-                  Type_Expr := Decl.As_Object_Decl.F_Type_Expr;
-                  if Libadalang.Analysis.Is_Null
-                       (Decl.As_Object_Decl.F_Renaming_Clause)
-                  then
-                     Initial := Decl.As_Object_Decl.F_Default_Expr;
-                  end if;
-               elsif Decl.Kind = Libadalang.Common.Ada_Component_Decl then
-                  Type_Expr :=
-                    Decl.As_Component_Decl.F_Component_Def.F_Type_Expr;
-               end if;
+            Declared_Object_Bounds
+              (Prefix.As_Name.P_Referenced_Decl, Dimension, State, Bounds,
+               Final);
+            if Final or else Bounds.Has_Low or else Bounds.Has_High then
+               return Bounds;
             end if;
          end;
-
-         if not Libadalang.Analysis.Is_Null (Type_Expr)
-           and then Type_Expr.Kind in
-             Libadalang.Common.Ada_Subtype_Indication_Range
-           and then not Libadalang.Analysis.Is_Null
-             (Type_Expr.As_Subtype_Indication.F_Constraint)
-         then
-            return Index_Constraint_Range
-              (Type_Expr.As_Subtype_Indication.F_Constraint, Dimension,
-               State);
-         elsif not Libadalang.Analysis.Is_Null (Type_Expr)
-           and then not Libadalang.Analysis.Is_Null (Initial)
-         then
-            declare
-               Result : constant Abstract_Range := Initial_Value_Range;
-            begin
-               if Result.Has_Low or else Result.Has_High then
-                  return Result;
-               end if;
-            end;
-         end if;
       end if;
 
       declare

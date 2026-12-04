@@ -9,6 +9,31 @@ and versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The array an access value designates, `X.all`, has the bounds and the
+  length that `X'First`, `X'Last` and `X'Length` give, as `X` itself has.
+  An index or a slice of `Ctx.Buffer.all`, where a precondition or a
+  predicate places it between `Ctx.Buffer'First` and `Ctx.Buffer'Last`,
+  was left unproved: RecordFlux's generated code reads its buffers this
+  way (`Ctx.Buffer.all (Ctx.First .. Ctx.Last)`). Gap ledger 12,204 ->
+  12,291: 87 checks of CoAP-SPARK's RecordFlux messages, mostly range and
+  index checks.
+- In SPARK code, the bounds of a one-dimensional local array are those
+  its declaration gives, read where it is elaborated: its index
+  constraint (`L .. H` or `X'Range`), or for an object of an unconstrained
+  subtype its initial value -- a slice, an array object, what an access
+  value designates, 1 as the first bound of an image, and what the
+  predicate of the result subtype of a function it is a call of (an
+  expression function too) says of the bounds or the length against a
+  static value. `--verify` left them unknown, and the checks that need
+  them unproved: `Data (L)` after `Data : constant Bytes := Buf (F .. L)`.
+  Nothing is said of an array declared in a loop or in a body with a
+  `goto`, nor of one with a bound that is a product of two values that
+  are not static: in the context of every check that follows, such a fact
+  kept a solver from a precondition it proves without it (libkeccak's
+  `CV_N : Byte_Array (1 .. CV_Size_Bytes * N)`). Gap ledger 12,291 ->
+  12,341: Tokeneer 24 (the texts of `*_Image` expression functions whose
+  result subtype starts at 1 and has a greatest last bound), libkeccak 15,
+  CoAP-SPARK 9, SPARKNaCl 2.
 - The license headers are normalized: every source file in `src/` (and the
   test and benchmark helper programs) now carries the same five-line header
   with the Spazio IT copyright notice and `SPDX-License-Identifier:

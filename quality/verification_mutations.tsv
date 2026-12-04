@@ -640,6 +640,18 @@ result-contract-old	tests/verification_mutation_result_contracts.adb	postconditi
 result-contract-pragma-pre	tests/verification_mutation_result_contracts.adb	assertion	V >= 0	unproved	the precondition of Pos_Pragma is a pragma: its postcondition is not assumed where the call is not made.
 result-contract-instance	tests/verification_mutation_result_contracts.adb	precondition	Need_Fits_8 (Element'Pos (E))	unproved	Wide_Ops gives Element values up to 300, which do not fit in 8 bits.
 result-contract-wide-modulus	tests/verification_mutation_result_contracts.adb	precondition	Need_Fits_8 (V)	unproved	2 ** 8 is 256 in a type mod 2 ** 64: V may be 256.
+deref-bounds-unplaced	tests/verification_mutation_deref_bounds.adb	range-check	Ctx.Buffer.all	unproved	nothing places Ctx.First .. Ctx.Last in the buffer.
+deref-bounds-past-end	tests/verification_mutation_deref_bounds.adb	index-check	Ctx.Buffer'Last + 1	unproved	one past the last bound of Ctx.Buffer.all.
+deref-bounds-other-buffer	tests/verification_mutation_deref_bounds.adb	index-check	1	unproved	the precondition gives A'First, the index is of B.all.
+deref-bounds-replaced	tests/verification_mutation_deref_bounds.adb	index-check	10	unproved	Ctx.Buffer is replaced by Other: the bounds the precondition gives were the old buffer's.
+deref-bounds-long-target	tests/verification_mutation_deref_bounds.adb	range-check	B.all	unproved	the target slice First .. Last + 1 may end past the buffer.
+declared-bounds-past-last	tests/verification_mutation_declared_bounds.adb	index-check	N	unproved	B is declared 0 .. N - 1: N is one past its last bound.
+declared-bounds-past-slice	tests/verification_mutation_declared_bounds.adb	index-check	L + 1	unproved	D has the bounds of Buf (F .. L): L + 1 is past them.
+declared-bounds-before-slice	tests/verification_mutation_declared_bounds.adb	index-check	F - 1	unproved	D has the bounds of Buf (F .. L): F - 1 is before them.
+declared-bounds-image-start	tests/verification_mutation_declared_bounds.adb	assertion	S'First = 2	definite-error	an image starts at 1 (RM 3.5).
+declared-bounds-short-target	tests/verification_mutation_declared_bounds.adb	range-check	R	unproved	the predicate of Short_Image allows 12 characters, R has 10.
+declared-bounds-short-expression	tests/verification_mutation_declared_bounds.adb	range-check	T	unproved	Image_Of is an expression function whose result subtype allows 12 characters, T has 10.
+declared-bounds-in-loop	tests/verification_mutation_declared_bounds.adb	index-check	N + J	unproved	B is elaborated again in each iteration, 0 .. N + J - 1: N + J is past it in every one.
 contract-reach-generic-range	tests/verification_mutation_contract_reach.adb	precondition	Half (X)	unproved	the precondition of Generic_Any gives X in 0 .. 100, not that X is even.
 contract-reach-loose-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.L.High - H.L.Low	unproved	the predicate of Loose_Pair allows Low = High: the difference may be 0.
 contract-reach-no-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.P.High - H.P.Low	unproved	Plain_Pair has no predicate: High may be below Low.

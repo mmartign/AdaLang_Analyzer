@@ -908,6 +908,25 @@ package Adalang_Analyzer.VC_Prover is
    --  discriminants are its values, read in Flow and State. State
    --  otherwise.
 
+   function With_Declared_Bounds
+     (State      : Symbolic_State;
+      Object     : Libadalang.Analysis.Ada_Node;
+      Decl       : Libadalang.Analysis.Object_Decl;
+      Flow       : Adalang_Analyzer.Flow_Domain.Flow_State;
+      Predicates : Libadalang.Analysis.Ada_Node_Array)
+      return Symbolic_State;
+   --  State once Decl has declared the one-dimensional array object whose
+   --  defining name is Object, with what Decl gives of its bounds, read in
+   --  Flow and State: those of its index constraint, L .. H or X'Range; or,
+   --  for an object of an unconstrained subtype, those of its initial
+   --  value: a slice, an array object or what an access value designates,
+   --  an image (first bound 1); and what Predicates, those of the result
+   --  subtype of a function its initial value is a call of, which the
+   --  caller has found to hold of the result, compare its bounds or its
+   --  length with a static value. Nothing where Decl may be elaborated
+   --  more than once in a run of the body it is in (a loop, a goto), nor
+   --  outside a subprogram, task or entry body.
+
    type Loop_Variant_Direction is (Decreases, Increases);
 
    function Decide_Variant_Progress
