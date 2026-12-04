@@ -1,12 +1,12 @@
 # What separates `--verify` from GNATprove: a ledger
 
-Recorded 2026-12-03 with AdaLang Analyzer 1.17.10, against the GNATprove
+Recorded 2026-12-04 with AdaLang Analyzer 1.17.11, against the GNATprove
 output saved by the 2026-10-02 runs of the five fully proved corpora
 (`sparknacl`, `saatana`, `libkeccak`, `coap_spark`, `tokeneer`). The ledger
 was started on 2026-10-05. What each release has added since is in
 `CHANGELOG.md`, and earlier states of the ledger are in the Git history.
 
-The per-corpus comparisons (`<corpus>/RESULTS_2026-12-03.md`) answer one
+The per-corpus comparisons (`<corpus>/RESULTS_2026-12-04.md`) answer one
 question: where both tools have exactly one obligation of a kind on a line,
 do they ever disagree? This ledger asks the other one: of everything
 GNATprove proves, how much does AdaLang prove, and what happens to the rest?
@@ -16,7 +16,7 @@ pair.
 ## Where it stands
 
 Of the 15,043 checks GNATprove proves on the five corpora, AdaLang proves
-12,204. It has an obligation that it does not decide for 2,135 more (2,096
+12,341. It has an obligation that it does not decide for 1,998 more (1,959
 unproved, 39 unsupported), finds 1 in code that is never reached, and
 has no obligation for 703. In the other
 direction it proves 9 of the 22 checks GNATprove leaves unproved, each
@@ -38,7 +38,7 @@ It reports no definite error on a check GNATprove proves.
 
 By kind, summed over the per-corpus tables below, AdaLang proves:
 
-- 2,557 of GNATprove's 2,938 preconditions, those of the subprogram
+- 2,560 of GNATprove's 2,938 preconditions, those of the subprogram
   an instance gives a generic formal subprogram among them, which AdaLang
   raises since 1.12.2, those of an operator a generic unit hides behind an
   abstract function and of a renaming, since 1.12.3, and those that read a
@@ -56,15 +56,19 @@ By kind, summed over the per-corpus tables below, AdaLang proves:
   administrator's current operation) and those that need what the
   postcondition of a function of its arguments says of its result
   (RecordFlux's `Fits_Into` of the result of `Mask_Upper`);
-- 1,599 of its 2,372 range checks, those on an element of an
+- 1,675 of its 2,372 range checks, those on an element of an
   array read at an index whose value is not known among them, which
   AdaLang reads in the contents of the array's value since 1.13.0, and
   those on the value a function returns and on the bounds of the range
   constraint of a `for` loop or a quantified expression, which it raises
-  since 1.15.0;
-- 363 of its 522 index checks, those at each bound of a slice
+  since 1.15.0, and, since 1.17.11, those at the bounds of a slice of what
+  an access value designates (RecordFlux's `Ctx.Buffer.all (Ctx.First ..
+  Ctx.Last)`) and those that need the bounds a local array's declaration
+  gives (Tokeneer's texts of `*_Image` functions);
+- 405 of its 522 index checks, those at each bound of a slice
   that is the target of an assignment among them, which AdaLang raises
-  since 1.11.2;
+  since 1.11.2, and, since 1.17.11, those into what an access value
+  designates and into a local array whose declaration gives its bounds;
 - 1,670 of its 1,703 initializations of an object, in
   GNATprove's terms: since 1.12.0 an object a subprogram of SPARK code reads
   from outside is initialized on entry and checked at each call, a global
@@ -112,8 +116,8 @@ By kind, summed over the per-corpus tables below, AdaLang proves:
   components of arrays of records that are not scalar), are those of a
   whole record given an aggregate, or need facts that do not survive a
   loop;
-- 321 of its 336 pointer dereference checks, which AdaLang raises
-  since 1.11.0 in SPARK code; of the 15 it leaves, 4 are unproved, in
+- 322 of its 336 pointer dereference checks, which AdaLang raises
+  since 1.11.0 in SPARK code; of the 14 it leaves, 3 are unproved, in
   CoAP-SPARK's own code and in what RecordFlux generates, 9 in the predicate
   of a subtype or other code it does not analyze for its own checks, and 2
   in subprograms outside the verified subset;
@@ -143,7 +147,7 @@ By kind, summed over the per-corpus tables below, AdaLang proves:
 
 What is left:
 
-- **Unproved (2,096).** AdaLang has the obligation and does not decide it.
+- **Unproved (1,959).** AdaLang has the obligation and does not decide it.
   The per-corpus tables below give the reason it reports for each.
 - **Unsupported (39).** The obligation is in a subprogram that
   `--verify` leaves outside the verified subset, almost all for a
@@ -201,8 +205,8 @@ GNATprove proves 15043 checks on these 5 corpora. What AdaLang does with each of
 
 | AdaLang | Checks | Share |
 | --- | ---: | ---: |
-| proved-safe | 12204 | 81.1% |
-| unproved | 2096 | 13.9% |
+| proved-safe | 12341 | 82.0% |
+| unproved | 1959 | 13.0% |
 | unsupported | 39 | 0.3% |
 | unreachable | 1 | 0.0% |
 | no obligation here | 597 | 4.0% |
@@ -211,11 +215,11 @@ GNATprove proves 15043 checks on these 5 corpora. What AdaLang does with each of
 
 | Corpus | Proved by GNATprove | AdaLang proved | Unproved | Unsupported | Unreachable | No obligation here | No such kind | File without obligations |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| sparknacl | 2446 | 1970 | 401 | 0 | 0 | 61 | 14 | 0 |
+| sparknacl | 2446 | 1972 | 399 | 0 | 0 | 61 | 14 | 0 |
 | saatana | 367 | 261 | 97 | 0 | 0 | 9 | 0 | 0 |
-| libkeccak | 3321 | 2680 | 527 | 2 | 0 | 82 | 30 | 0 |
-| coap_spark | 6795 | 5539 | 884 | 37 | 1 | 301 | 29 | 4 |
-| tokeneer | 2114 | 1754 | 187 | 0 | 0 | 144 | 28 | 1 |
+| libkeccak | 3321 | 2695 | 512 | 2 | 0 | 82 | 30 | 0 |
+| coap_spark | 6795 | 5635 | 788 | 37 | 1 | 301 | 29 | 4 |
+| tokeneer | 2114 | 1778 | 163 | 0 | 0 | 144 | 28 | 1 |
 
 Disagreements: 9 checks AdaLang proved that GNATprove did not, 0 definite errors on checks GNATprove proved.
 
@@ -230,17 +234,17 @@ proved, and gives the figures of the table above:
 
 | Corpus | Proved by GNATprove | Proved by AdaLang too | GNATprove's verdict alone, on an AdaLang obligation | GNATprove's verdict alone, no AdaLang obligation | A definite error for AdaLang |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| sparknacl | 2,446 | 1,970 | 401 | 75 | 0 |
+| sparknacl | 2,446 | 1,972 | 399 | 75 | 0 |
 | saatana | 367 | 261 | 97 | 9 | 0 |
-| libkeccak | 3,321 | 2,680 | 529 | 112 | 0 |
-| coap_spark | 6,795 | 5,539 | 922 | 334 | 0 |
-| tokeneer | 2,114 | 1,754 | 187 | 173 | 0 |
-| All five | 15,043 | 12,204 | 2,136 | 703 | 0 |
+| libkeccak | 3,321 | 2,695 | 514 | 112 | 0 |
+| coap_spark | 6,795 | 5,635 | 826 | 334 | 0 |
+| tokeneer | 2,114 | 1,778 | 163 | 173 | 0 |
+| All five | 15,043 | 12,341 | 1,999 | 703 | 0 |
 
-The second column is what AdaLang proves; it is 12,204 with the logs and
+The second column is what AdaLang proves; it is 12,341 with the logs and
 without them. The third and fourth are GNATprove's work, reported as
-GNATprove's: 2,136 checks on an obligation AdaLang has and did not prove
-(the 2,096 unproved, the 39 unsupported and the 1 unreachable above) and
+GNATprove's: 1,999 checks on an obligation AdaLang has and did not prove
+(the 1,959 unproved, the 39 unsupported and the 1 unreachable above) and
 703 for which it
 has no obligation. Nothing is left over, which is all that "the gap is
 zero" means here: with GNATprove's log beside it, an AdaLang report says
@@ -331,8 +335,8 @@ GNATprove reports 2454 checks (2463 messages, a check of a generic unit being re
 
 | AdaLang | Checks | Share |
 | --- | ---: | ---: |
-| proved-safe | 1970 | 80.5% |
-| unproved | 401 | 16.4% |
+| proved-safe | 1972 | 80.6% |
+| unproved | 399 | 16.3% |
 | no obligation here | 61 | 2.5% |
 | no such obligation kind | 14 | 0.6% |
 
@@ -342,9 +346,9 @@ GNATprove reports 2454 checks (2463 messages, a check of a generic unit being re
 | initialization of | 356 | 346 | 10 | 0 | 0 | 0 |
 | data dependencies | 198 | 197 | 1 | 0 | 0 | 0 |
 | assertion | 187 | 111 | 76 | 0 | 0 | 0 |
-| overflow check | 155 | 97 | 42 | 0 | 16 | 0 |
+| overflow check | 155 | 98 | 41 | 0 | 16 | 0 |
 | division check | 153 | 153 | 0 | 0 | 0 | 0 |
-| index check | 142 | 130 | 12 | 0 | 0 | 0 |
+| index check | 142 | 131 | 11 | 0 | 0 | 0 |
 | precondition | 123 | 101 | 22 | 0 | 0 | 0 |
 | initialization check | 105 | 90 | 13 | 0 | 2 | 0 |
 | Always_Terminates | 103 | 79 | 24 | 0 | 0 | 0 |
@@ -374,13 +378,13 @@ Reasons AdaLang gives where it has an obligation but no verdict:
 | --- | ---: | ---: |
 | unproved | abstract interpretation and the scalar VC portfolio did not certify it | 69 |
 | unproved | the invariant is not at the loop-head cut point | 63 |
-| unproved | the current range domain does not certify the result | 42 |
+| unproved | the current range domain does not certify the result | 41 |
 | unproved | the current non-relational range domain is inconclusive | 38 |
 | unproved | slice bound and array bound ranges remain inconclusive | 21 |
 | unproved | current contract transfer does not certify safety | 14 |
 | unproved | the object has relaxed initialization and is not known to have a value in every part | 13 |
-| unproved | the required bounds are not statically known | 13 |
 | unproved | this operator is outside the scalar VC subset | 12 |
+| unproved | the required bounds are not statically known | 12 |
 | unproved | the callee is not a plain expression function | 11 |
 | unproved | this expression form is outside the scalar VC subset | 8 |
 | unproved | exit states do not imply the contract | 7 |
@@ -487,20 +491,20 @@ GNATprove reports 3321 checks (20673 messages, a check of a generic unit being r
 
 | AdaLang | Checks | Share |
 | --- | ---: | ---: |
-| proved-safe | 2680 | 80.7% |
-| unproved | 527 | 15.9% |
+| proved-safe | 2695 | 81.2% |
+| unproved | 512 | 15.4% |
 | unsupported | 2 | 0.1% |
 | no obligation here | 82 | 2.5% |
 | no such obligation kind | 30 | 0.9% |
 
 | GNATprove check | Proved | AdaLang proved | Unproved | Unsupported | No obligation | Definite error |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| range check | 631 | 477 | 103 | 0 | 51 | 0 |
-| overflow check | 569 | 454 | 110 | 0 | 5 | 0 |
+| range check | 631 | 480 | 100 | 0 | 51 | 0 |
+| overflow check | 569 | 455 | 109 | 0 | 5 | 0 |
 | initialization of | 344 | 342 | 1 | 0 | 1 | 0 |
 | division check | 306 | 296 | 10 | 0 | 0 | 0 |
-| precondition | 273 | 219 | 44 | 1 | 9 | 0 |
-| index check | 199 | 130 | 54 | 0 | 15 | 0 |
+| precondition | 273 | 222 | 41 | 1 | 9 | 0 |
+| index check | 199 | 136 | 48 | 0 | 15 | 0 |
 | data dependencies | 155 | 150 | 5 | 0 | 0 | 0 |
 | predicate check | 154 | 122 | 31 | 0 | 1 | 0 |
 | loop invariant initialization | 114 | 99 | 15 | 0 | 0 | 0 |
@@ -508,7 +512,7 @@ GNATprove reports 3321 checks (20673 messages, a check of a generic unit being r
 | assertion | 90 | 36 | 54 | 0 | 0 | 0 |
 | flow dependencies | 81 | 81 | 0 | 0 | 0 | 0 |
 | postcondition | 79 | 37 | 41 | 1 | 0 | 0 |
-| length check | 74 | 64 | 10 | 0 | 0 | 0 |
+| length check | 74 | 66 | 8 | 0 | 0 | 0 |
 | Always_Terminates | 46 | 46 | 0 | 0 | 0 | 0 |
 | non-aliasing | 37 | 37 | 0 | 0 | 0 | 0 |
 | contract case | 28 | 0 | 0 | 0 | 28 | 0 |
@@ -529,10 +533,10 @@ Reasons AdaLang gives where it has an obligation but no verdict:
 
 | Status | Reason | Checks |
 | --- | ---: | ---: |
-| unproved | the current range domain does not certify the result | 108 |
-| unproved | slice bound and array bound ranges remain inconclusive | 66 |
-| unproved | the current non-relational range domain is inconclusive | 40 |
-| unproved | the required bounds are not statically known | 40 |
+| unproved | the current range domain does not certify the result | 107 |
+| unproved | slice bound and array bound ranges remain inconclusive | 61 |
+| unproved | the current non-relational range domain is inconclusive | 39 |
+| unproved | the required bounds are not statically known | 37 |
 | unproved | abstract interpretation and the scalar VC portfolio did not certify it | 34 |
 | unproved | the scalar VC portfolio did not certify the predicate | 31 |
 | unproved | exit states do not imply the contract | 28 |
@@ -575,8 +579,8 @@ GNATprove reports 6809 checks (7423 messages, a check of a generic unit being re
 
 | AdaLang | Checks | Share |
 | --- | ---: | ---: |
-| proved-safe | 5539 | 81.5% |
-| unproved | 884 | 13.0% |
+| proved-safe | 5635 | 82.9% |
+| unproved | 788 | 11.6% |
 | unsupported | 37 | 0.5% |
 | unreachable | 1 | 0.0% |
 | no obligation here | 301 | 4.4% |
@@ -587,18 +591,18 @@ GNATprove reports 6809 checks (7423 messages, a check of a generic unit being re
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | precondition | 2294 | 2036 | 172 | 12 | 74 | 0 |
 | Always_Terminates | 869 | 854 | 13 | 0 | 2 | 0 |
-| range check | 845 | 528 | 172 | 2 | 143 | 0 |
+| range check | 845 | 590 | 110 | 2 | 143 | 0 |
 | postcondition | 379 | 183 | 194 | 0 | 2 | 0 |
-| pointer dereference check | 336 | 321 | 4 | 2 | 9 | 0 |
-| assertion | 299 | 253 | 42 | 3 | 0 | 0 |
-| overflow check | 278 | 192 | 70 | 0 | 16 | 0 |
+| pointer dereference check | 336 | 322 | 3 | 2 | 9 | 0 |
+| assertion | 299 | 254 | 41 | 3 | 0 | 0 |
+| overflow check | 278 | 194 | 68 | 0 | 16 | 0 |
 | initialization of | 277 | 263 | 6 | 7 | 1 | 0 |
 | division check | 265 | 265 | 0 | 0 | 0 | 0 |
 | resource or memory leak | 211 | 183 | 19 | 8 | 1 | 0 |
 | predicate check | 181 | 57 | 79 | 0 | 45 | 0 |
 | discriminant check | 135 | 129 | 2 | 3 | 1 | 0 |
-| length check | 108 | 92 | 13 | 0 | 3 | 0 |
-| index check | 96 | 37 | 58 | 0 | 1 | 0 |
+| length check | 108 | 94 | 11 | 0 | 3 | 0 |
+| index check | 96 | 65 | 30 | 0 | 1 | 0 |
 | loop invariant preservation | 47 | 35 | 12 | 0 | 0 | 0 |
 | loop invariant initialization | 47 | 40 | 7 | 0 | 0 | 0 |
 | data dependencies | 42 | 35 | 5 | 0 | 2 | 0 |
@@ -626,15 +630,15 @@ Reasons AdaLang gives where it has an obligation but no verdict:
 | Status | Reason | Checks |
 | --- | ---: | ---: |
 | unproved | current contract transfer does not certify safety | 125 |
-| unproved | the required bounds are not statically known | 109 |
-| unproved | slice bound and array bound ranges remain inconclusive | 107 |
 | unproved | exit states do not imply the contract | 105 |
-| unproved | this expression form is outside the scalar VC subset | 64 |
+| unproved | the required bounds are not statically known | 92 |
+| unproved | this expression form is outside the scalar VC subset | 62 |
 | unproved | this attribute is outside the scalar VC subset | 46 |
 | unproved | the scalar VC portfolio did not certify the predicate | 44 |
 | unsupported | outside bounded verification subset | 37 |
+| unproved | slice bound and array bound ranges remain inconclusive | 32 |
 | unproved | the callee is not a plain expression function | 28 |
-| unproved | the current non-relational range domain is inconclusive | 25 |
+| unproved | the current non-relational range domain is inconclusive | 24 |
 | unproved | the actual of the formal subprogram is given by each instance | 23 |
 | unproved | abstract interpretation and the scalar VC portfolio did not certify it | 22 |
 
@@ -668,7 +672,7 @@ Reasons AdaLang gives where it has an obligation but no verdict:
 | postcondition | 44 | 10 | 33 | 1 |
 | precondition | 203 | 106 | 76 | 21 |
 | predicate-check | 32 | 0 | 32 | 0 |
-| range-check | 1327 | 515 | 700 | 111 |
+| range-check | 1327 | 545 | 670 | 111 |
 | resource-leak | 9 | 6 | 3 | 0 |
 | termination | 70 | 37 | 33 | 0 |
 
@@ -682,8 +686,8 @@ GNATprove reports 2127 checks (2205 messages, a check of a generic unit being re
 
 | AdaLang | Checks | Share |
 | --- | ---: | ---: |
-| proved-safe | 1754 | 83.0% |
-| unproved | 187 | 8.8% |
+| proved-safe | 1778 | 84.1% |
+| unproved | 163 | 7.7% |
 | no obligation here | 144 | 6.8% |
 | no such obligation kind | 28 | 1.3% |
 | file without any obligation | 1 | 0.0% |
@@ -694,13 +698,13 @@ GNATprove reports 2127 checks (2205 messages, a check of a generic unit being re
 | data dependencies | 281 | 280 | 1 | 0 | 0 | 0 |
 | flow dependencies | 233 | 210 | 0 | 0 | 23 | 0 |
 | precondition | 226 | 191 | 26 | 0 | 9 | 0 |
-| range check | 208 | 59 | 41 | 0 | 108 | 0 |
+| range check | 208 | 70 | 30 | 0 | 108 | 0 |
 | Always_Terminates | 141 | 133 | 8 | 0 | 0 | 0 |
 | postcondition | 57 | 8 | 49 | 0 | 0 | 0 |
-| index check | 56 | 44 | 12 | 0 | 0 | 0 |
-| length check | 42 | 27 | 15 | 0 | 0 | 0 |
+| index check | 56 | 51 | 5 | 0 | 0 | 0 |
+| length check | 42 | 31 | 11 | 0 | 0 | 0 |
 | division check | 41 | 41 | 0 | 0 | 0 | 0 |
-| overflow check | 29 | 25 | 3 | 0 | 1 | 0 |
+| overflow check | 29 | 27 | 1 | 0 | 1 | 0 |
 | predicate check | 23 | 20 | 3 | 0 | 0 | 0 |
 | refined post | 19 | 0 | 0 | 0 | 19 | 0 |
 | loop invariant initialization | 19 | 8 | 11 | 0 | 0 | 0 |
@@ -721,17 +725,17 @@ Reasons AdaLang gives where it has an obligation but no verdict:
 | Status | Reason | Checks |
 | --- | ---: | ---: |
 | unproved | exit states do not imply the contract | 42 |
-| unproved | slice bound and array bound ranges remain inconclusive | 27 |
 | unproved | current contract transfer does not certify safety | 25 |
-| unproved | the current non-relational range domain is inconclusive | 14 |
+| unproved | the current non-relational range domain is inconclusive | 13 |
+| unproved | slice bound and array bound ranges remain inconclusive | 11 |
 | unproved | the scalar loop preservation VC was not discharged | 10 |
-| unproved | the required bounds are not statically known | 9 |
 | unproved | the blocking object is not known to be initialized | 9 |
-| unproved | the two lengths are not known to be equal | 8 |
+| unproved | the required bounds are not statically known | 8 |
 | unproved | this expression form is outside the scalar VC subset | 7 |
 | unproved | the expression conflicts with its symbolic scalar sort | 5 |
 | unproved | some path to the exit does not assign the whole object, or it is a state abstraction | 4 |
 | unproved | a record formal requires a plain object-reference actual | 4 |
+| unproved | the scalar loop initialization VC was not discharged | 4 |
 
 ### Disagreements
 
