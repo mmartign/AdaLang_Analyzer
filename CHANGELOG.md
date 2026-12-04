@@ -7,6 +7,26 @@ and versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.17.11] - 2026-12-04
+
+Array bounds: under `--verify` the array an access value designates,
+`X.all`, has the bounds of `X`, and a local array of SPARK code has the
+bounds its declaration gives.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-04), no finding changes, and `--verify` proves 180 checks that
+1.17.10 left unproved and none fewer, so the gap ledger goes from 12,204
+to 12,341 of the 15,043 checks GNATprove proves (82.0%). Of the 180, 121
+come from `X.all` (CoAP-SPARK 113, gnatcoll-core 4, AWS 4) and 59 from
+the declared bounds (Tokeneer 24, libkeccak 15, CoAP-SPARK 13,
+Project_Bias 5, SPARKNaCl 2). No obligation is added or removed and none
+becomes a definite error. On the SPARK testsuite ten checks are
+proved and none fewer, four of them pairs GNATprove proves too ("Both
+safe" 328 -> 332): index checks and assertions on a local array whose
+declaration gives its bounds, such as `A_Old : constant Arr := A` in
+`L605-013__half` and `Ret : String (Str'First .. Str'Last) := Str` in
+`N523-032__hello`.
+
 ### Changed
 
 - The array an access value designates, `X.all`, has the bounds and the
@@ -16,7 +36,10 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   was left unproved: RecordFlux's generated code reads its buffers this
   way (`Ctx.Buffer.all (Ctx.First .. Ctx.Last)`). Gap ledger 12,204 ->
   12,291: 87 checks of CoAP-SPARK's RecordFlux messages, mostly range and
-  index checks.
+  index checks. On the ten corpora no finding changes, 121 more checks are
+  proved under `--verify` (CoAP-SPARK 113; gnatcoll 4 and AWS 4, the
+  length check of `T (X'Range) := X.all`) and none fewer; the SPARK
+  testsuite is unchanged.
 - In SPARK code, the bounds of a one-dimensional local array are those
   its declaration gives, read where it is elaborated: its index
   constraint (`L .. H` or `X'Range`), or for an object of an unconstrained
@@ -33,7 +56,11 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   `CV_N : Byte_Array (1 .. CV_Size_Bytes * N)`). Gap ledger 12,291 ->
   12,341: Tokeneer 24 (the texts of `*_Image` expression functions whose
   result subtype starts at 1 and has a greatest last bound), libkeccak 15,
-  CoAP-SPARK 9, SPARKNaCl 2.
+  CoAP-SPARK 9, SPARKNaCl 2. On the ten corpora no finding changes, 59
+  more checks are proved under `--verify` (Tokeneer 24, libkeccak 15,
+  CoAP-SPARK 13, Project_Bias 5, SPARKNaCl 2) and none fewer; in the
+  SPARK testsuite ten checks of four units are proved, four of them pairs
+  GNATprove proves too.
 - The license headers are normalized: every source file in `src/` (and the
   test and benchmark helper programs) now carries the same five-line header
   with the Spazio IT copyright notice and `SPDX-License-Identifier:
