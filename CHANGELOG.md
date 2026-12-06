@@ -7,6 +7,35 @@ and versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `--apex-view=<dir>` analyzes the sources of a Rational Apex or ApexAda
+  view (`util.ss/main.wrk`), and `--apex-import=<dir>` reads those of a
+  view it imports for name resolution only: no GPR project needs writing.
+  A view's sources are its `*.ada` files, in its subdirectories too,
+  `.Rational` and other files and directories whose names begin with a
+  dot aside.
+  Naming a subsystem (`util.ss`) instead of a view is an error that lists
+  its views. Apex's own files (`Policy/Switches`, the imports) are still
+  not read: the imported views are named on the command line. Under
+  `--verify`, as for an ObjectAda project, an integer type is not taken to
+  have the base range GNAT would choose.
+
+### Fixed
+
+- The compiler checks (`Compiler_Warning`, `Compiler_Style_Check`,
+  `Compiler_Restriction`) on sources named on the command line, in Apex
+  views or in an ObjectAda project, whose files are not named as GNAT
+  names them (`counters.1.ada`, `Sensors.SPC`): GNAT looked for
+  `counters.ads`, did not find the units a source depends on, and the
+  analyzer warned that it could not compile them. GNAT is now given a
+  mapping file (`-gnatem`) with the file of each such unit. A file of
+  several units is still not compiled by GNAT, nor a source that depends
+  on one of them. Sources named as GNAT names them are compiled as
+  before. `tests/run_apex_views.sh` checks both on views written for the
+  purpose, one with a unit in a subdirectory and a `.Rational` directory;
+  no view that Apex saved has been tried.
+
 ## [1.17.11] - 2026-12-04
 
 Array bounds: under `--verify` the array an access value designates,

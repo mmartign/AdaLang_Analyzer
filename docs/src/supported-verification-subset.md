@@ -80,10 +80,11 @@ compiler chooses: with
 GNAT (a GNAT project, or files named on the command line), the base range
 GNAT chooses, the smallest of the 8, 16, 32 and 64-bit ranges that holds
 the part of it the language guarantees (RM 3.5.4 (9)); with an ObjectAda
-project, that guaranteed part, a result within it not overflowing provided
-each operand that is itself an operation is within it too, as the state
-knows it or, where the result was proved, as the solvers prove it. Either
-way a result outside it is `Unproved`, never a `Definite_Error`: the
+project, or Rational Apex views named with `--apex-view` or
+`--apex-import`, that guaranteed part, a result within it not overflowing
+provided each operand that is itself an operation is within it too, as the
+state knows it or, where the result was proved, as the solvers prove it.
+Either way a result outside it is `Unproved`, never a `Definite_Error`: the
 compiler, its switches and RM 4.5 (10) may let it be computed. The
 universal and root types keep the guaranteed part of their declared range.
 In an instance, a generic formal integer type has the base range of the

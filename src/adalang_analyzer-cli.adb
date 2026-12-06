@@ -23,6 +23,7 @@ with Libadalang.Analysis;
 with Libadalang.Auto_Provider;
 with Libadalang.Unit_Files;
 
+with Adalang_Analyzer.Apex_Views;
 with Adalang_Analyzer.Checks;
 with Adalang_Analyzer.Circular_Dependencies;
 with Adalang_Analyzer.Compiler_Checks;
@@ -55,6 +56,8 @@ package body Adalang_Analyzer.CLI is
    Baseline_File    : Unbounded_String;
    Baseline_Output  : Unbounded_String;
    Gnatprove_Log_Option : constant String := "--gnatprove-log=";
+   Apex_View_Option      : constant String := "--apex-view=";
+   Apex_Import_Option    : constant String := "--apex-import=";
    Solver_Steps_Option   : constant String := "--solver-steps=";
    Solver_Timeout_Option : constant String := "--solver-timeout=";
    Gnatprove_Logs   : File_Name_Vectors.Vector;
@@ -181,6 +184,17 @@ package body Adalang_Analyzer.CLI is
       Ada.Text_IO.Put_Line ("  -P<project>.gpr       Analyze the sources of a GNAT project file");
       Ada.Text_IO.Put_Line ("  -P<project>.prj       Analyze the sources of an ObjectAda project file");
       Ada.Text_IO.Put_Line ("  -X<name>=<value>      Set a project scenario variable (repeatable)");
+      Ada.Text_IO.Put_Line
+        ("  --apex-view=<dir>     Analyze the sources of a Rational Apex " &
+         "or ApexAda view,");
+      Ada.Text_IO.Put_Line
+        ("                        such as util.ss/main.wrk (repeatable)");
+      Ada.Text_IO.Put_Line
+        ("  --apex-import=<dir>   Resolve names with the sources of an " &
+         "Apex view the");
+      Ada.Text_IO.Put_Line
+        ("                        analyzed ones import, without analyzing " &
+         "them (repeatable)");
       Ada.Text_IO.Put_Line ("  -checks=<list>        Enable/disable checks");
       Ada.Text_IO.Put_Line ("  -list-checks          List available checks");
       Ada.Text_IO.Put_Line
@@ -1194,6 +1208,10 @@ package body Adalang_Analyzer.CLI is
       Imported_Generic_Files : File_Name_Vectors.Vector;
       Project_Gpr_Files  : File_Name_Vectors.Vector;
       Seen_Projects      : File_Name_Vectors.Vector;
+      Apex_Views_Given   : File_Name_Vectors.Vector;
+      --  The Apex views named with --apex-view, whose sources are analyzed.
+      Apex_Imports_Given : File_Name_Vectors.Vector;
+      --  The Apex views named with --apex-import, which resolve names.
       Scenario_Vars      : File_Name_Vectors.Vector;
       Merged_Args        : File_Name_Vectors.Vector;
       Config_Token_Count : Natural := 0;
@@ -1459,6 +1477,37 @@ package body Adalang_Analyzer.CLI is
                   Gnatprove_Logs.Append
                     (Arg (Arg'First + Gnatprove_Log_Option'Length ..
                             Arg'Last));
+               elsif Arg = "--apex-view" or else Arg = "--apex-import" then
+                  if Current_Arg = Argument_Count then
+                     Ada.Text_IO.Put_Line
+                       ("adalang-analyzer: expected argument for " & Arg);
+                     Invalid_Options := True;
+                  else
+                     declare
+                        View : constant String :=
+                          File_Name_Vectors.Element
+                            (Merged_Args, Current_Arg + 1);
+                     begin
+                        if Arg = "--apex-view" then
+                           Apex_Views_Given.Append (View);
+                        else
+                           Apex_Imports_Given.Append (View);
+                        end if;
+                     end;
+                     Current_Arg := Current_Arg + 1;
+                  end if;
+               elsif Arg'Length > Apex_View_Option'Length
+                 and then Ada.Strings.Fixed.Index
+                   (Arg, Apex_View_Option) = Arg'First
+               then
+                  Apex_Views_Given.Append
+                    (Arg (Arg'First + Apex_View_Option'Length .. Arg'Last));
+               elsif Arg'Length > Apex_Import_Option'Length
+                 and then Ada.Strings.Fixed.Index
+                   (Arg, Apex_Import_Option) = Arg'First
+               then
+                  Apex_Imports_Given.Append
+                    (Arg (Arg'First + Apex_Import_Option'Length .. Arg'Last));
                elsif Arg'Length > Solver_Steps_Option'Length
                  and then Ada.Strings.Fixed.Index
                    (Arg, Solver_Steps_Option) = Arg'First
@@ -1888,9 +1937,10 @@ package body Adalang_Analyzer.CLI is
          end;
       end loop;
 
-      --  The sources of an ObjectAda project are not compiled by GNAT, and
-      --  the base ranges GNAT chooses are not theirs.
-      GNAT_Compiled := True;
+      --  The sources of an ObjectAda project, or of an Apex view, are not
+      --  compiled by GNAT, and the base ranges GNAT chooses are not theirs.
+      GNAT_Compiled :=
+        Apex_Views_Given.Is_Empty and then Apex_Imports_Given.Is_Empty;
       for P of Project_Gpr_Files loop
          if Adalang_Analyzer.Project_Files.Is_ObjectAda_Project (P) then
             GNAT_Compiled := False;
@@ -1902,6 +1952,45 @@ package body Adalang_Analyzer.CLI is
       for P of Project_Gpr_Files loop
          Load_Project_File (P, Files_To_Process, Seen_Projects, Scenario_Vars);
       end loop;
+
+      --  So do the views of Apex subsystems; those of the views they import
+      --  serve name resolution, as the sources of an imported project do.
+      declare
+         procedure Load_Apex_View (View : String; Analyzed : Boolean) is
+            Sources : File_Name_Vectors.Vector;
+         begin
+            --  Called here, and not in the declaration of Sources, so that
+            --  the handler below catches what it raises.
+            Sources := Adalang_Analyzer.Apex_Views.Sources (View);
+            Log_Verbose
+              ("Apex " & (if Analyzed then "view " else "import ") & View
+               & ": " & To_Decimal (Natural (Sources.Length)) & " sources");
+            if Sources.Is_Empty then
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "adalang-analyzer: warning: Apex view " & View
+                  & " holds no Ada source (*.ada)");
+            elsif Analyzed then
+               Files_To_Process.Append_Vector (Sources);
+            else
+               Adalang_Analyzer.Project_Files.Add_Import_Sources (Sources);
+            end if;
+         exception
+            when Error : Adalang_Analyzer.Apex_Views.View_Error =>
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "adalang-analyzer: "
+                  & Ada.Exceptions.Exception_Message (Error));
+               Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         end Load_Apex_View;
+      begin
+         for View of Apex_Views_Given loop
+            Load_Apex_View (View, Analyzed => True);
+         end loop;
+         for View of Apex_Imports_Given loop
+            Load_Apex_View (View, Analyzed => False);
+         end loop;
+      end;
 
       --  A source may be named repeatedly, through path aliases, or both
       --  explicitly and by a project. Analyze each normalized input once.

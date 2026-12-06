@@ -111,10 +111,12 @@ registered only there, name them on the command line.
 
 The compiler checks (`Compiler_Warning`, `Compiler_Style_Check`,
 `Compiler_Restriction`) compile each source of an ObjectAda project with
-GNAT on its own, as files named on the command line are. GNAT finds the
-units a source depends on by its own file-naming convention, and accepts
-one compilation unit per file: those checks report on an ObjectAda project
-only where its sources follow that convention.
+GNAT on its own, as files named on the command line are. GNAT is told the
+file of each unit whose file is not named as GNAT names it (`Sensors.SPC`),
+so a source finds the units it depends on. GNAT does not compile a file
+of several units, nor a source that depends on one of its units: the
+analyzer warns that it could not compile them, and those checks report
+nothing on them.
 
 ### Rational Apex and ApexAda sources
 
@@ -122,9 +124,46 @@ Rational Apex, and ApexAda, keep sources in the views of subsystems
 (`util.ss/main.wrk`, for example) and name them after their unit: a
 specification `counters.1.ada`, a body `counters.2.ada`, a child unit or a
 subunit with the dots of its name (`counters.limits.1.ada`,
-`counters.reset.2.ada`). The analyzer does not read the files in which
-Apex records a view's switches and imports: a GPR project file stands for
-each view. One abstract project holds the Apex naming scheme:
+`counters.reset.2.ada`). Name the view to analyze with `--apex-view`, and
+each view it imports with `--apex-import`:
+
+```sh
+./bin/adalang_analyzer --recommended \
+  --apex-view=app.ss/main.wrk --apex-import=util.ss/main.wrk
+```
+
+The sources of a view are the files named `*.ada` in its directory and
+its subdirectories, `.Rational`, where Apex keeps what it compiles, and
+any other file or directory whose name begins with a dot aside. Those of
+`--apex-view` are analyzed; those of `--apex-import` resolve the names
+that refer to them and are not analyzed. Both options can be repeated,
+and an option's value can also follow it as the next argument
+(`--apex-view app.ss/main.wrk`). Name one view of each subsystem, as Apex
+imports one: naming a subsystem (`util.ss`) is an error, which lists its
+views. Each unit is found in the file that holds it, whatever the file's
+name.
+
+The analyzer does not read the files in which Apex records a view's
+switches and imports (`Policy/Switches`, and those `apex show_imports`
+reads): name the imported views yourself, the ones `apex show_imports`
+prints. Under `--verify`, when a view is named with `--apex-view` or
+`--apex-import`, an integer type declared `range L .. H` is not taken to
+have the base range GNAT would choose, as for an ObjectAda project.
+
+The compiler checks (`Compiler_Warning`, `Compiler_Style_Check`,
+`Compiler_Restriction`) compile the analyzed sources with GNAT's `gcc`, one
+by one. GNAT would look for `counters.ads`; it is told the file of each
+unit instead, so a source finds the units it depends on, in its own view
+and in those it imports. The same holds for sources named on the command
+line:
+
+```sh
+./bin/adalang_analyzer --recommended $(find app.ss/main.wrk util.ss/main.wrk -name '*.ada' -not -path '*/.*')
+```
+
+A GPR project can stand for each view instead, for example to use
+`gprbuild` for the compiler checks. One abstract project holds the Apex
+naming scheme:
 
 ```ada
 abstract project Apex_Naming is
@@ -145,7 +184,8 @@ with "apex_naming.gpr";
 with "util.gpr";
 
 project App is
-   for Source_Dirs use ("../app.ss/main.wrk");
+   for Source_Dirs use ("../app.ss/main.wrk/**");
+   for Ignore_Source_Sub_Dirs use (".*");
    package Naming renames Apex_Naming.Naming;
 end App;
 ```
@@ -154,34 +194,19 @@ end App;
 ./bin/adalang_analyzer --recommended -P projects/app.gpr
 ```
 
-As for any GPR project, the sources of the view are analyzed, and those of
-the views it imports resolve the names that refer to them. The project
-files need not be in the views: source directories are relative to the
-project file that names them. To analyze several views together, name
-their directories in one project, one view of each subsystem: a file found
-in two source directories of a project is taken from the first, and the
-other is left out without a warning.
-
-Without a project, the sources named on the command line are analyzed
-whatever their names, and resolve one another:
-
-```sh
-./bin/adalang_analyzer --recommended $(find app.ss/main.wrk util.ss/main.wrk -name '*.ada')
-```
-
-The compiler checks need the project. With it, `gprbuild` compiles the
-sources and finds the units they depend on by the project's naming scheme.
-Sources named on the command line are compiled by `gcc`, which looks for
-those units by GNAT's own file names and does not find them: the analyzer
-warns that it could not compile them, and those checks report nothing on
-them.
+The project files need not be in the views: source directories are
+relative to the project file that names them. A project finds a unit only
+in the file its naming scheme gives, and a file found in two source
+directories of one project is taken from the first, the other left out
+without a warning.
 
 As for ObjectAda, `Standard`, `Ada` and `System` resolve with the GNAT
 run-time, not with the predefined units of the Apex installation, and the
 pragmas and attributes that only Apex defines are not interpreted. The
-names a view takes from Apex's own subsystems resolve only if a project
-names their sources. This has been checked on the views of
-`tests/apex_views`, written for the purpose, not on views that Apex saved.
+names a view takes from Apex's own subsystems resolve only if those
+subsystems' views are named too. All of this has been checked on the
+views of `tests/apex_views`, written for the purpose, following the Apex
+documentation; no view that Apex saved has been tried.
 
 Some checks take named parameters: a limit, a naming scheme, or a list of
 forbidden names. Set one with `-rule-param=<check>.<name>=<value>`,
@@ -246,6 +271,12 @@ Useful options include:
 -version         Show the version
 -P<project>.gpr  Analyze the sources of a GNAT project file
 -X<name>=<value> Set a project scenario variable (repeatable)
+--apex-view=<dir>
+                 Analyze the sources of a Rational Apex or ApexAda view
+                 (repeatable)
+--apex-import=<dir>
+                 Resolve names with the sources of a view the analyzed
+                 ones import, without analyzing them (repeatable)
 -list-checks     List all available checks
 --recommended    Enable low-noise defect checks for routine local and CI use
 --spark          Enable a proof-focused preset (later check switches refine it)

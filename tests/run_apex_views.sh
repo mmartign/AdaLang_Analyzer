@@ -1,15 +1,19 @@
 #!/bin/sh
 set -eu
 
-#  Sources of Rational Apex views, analyzed through GPR projects that give
-#  the Apex file names (docs/src/configuration.md, "Rational Apex and ApexAda
-#  sources"). tests/apex_views holds two subsystems with one working view
-#  each: app.ss/main.wrk imports util.ss/main.wrk, whose units are named
+#  Sources of Rational Apex views (docs/src/configuration.md, "Rational Apex
+#  and ApexAda sources"), named with --apex-view and --apex-import, or
+#  analyzed through GPR projects that give the Apex file names.
+#  tests/apex_views holds two subsystems with one working view each:
+#  app.ss/main.wrk imports util.ss/main.wrk, whose units are named
 #  unit.1.ada (specification) and unit.2.ada (body), with a child unit
-#  (counters.limits.1.ada) and a subunit (counters.reset.2.ada). The GPR
-#  projects in tests/apex_views/projects stand for the views: one project a
-#  view, a "with" for each view it imports, and the Apex naming scheme
-#  shared from apex_naming.gpr.
+#  (counters.limits.1.ada) and a subunit (counters.reset.2.ada). The app
+#  view has a unit in a subdirectory (tools/trace.2.ada), and a .Rational
+#  directory, where Apex keeps what it compiles, with a file that is not
+#  to be read (.Rational/stale.2.ada, a long line). The GPR projects in
+#  tests/apex_views/projects stand for the views: one project a view, a
+#  "with" for each view it imports, and the Apex naming scheme shared from
+#  apex_naming.gpr.
 
 analyzer=${ANALYZER:-./bin/adalang_analyzer}
 views=tests/apex_views
@@ -63,46 +67,91 @@ expect_log() {
    fi
 }
 
-#  The application view: its source is analyzed, the four of the view it
-#  imports resolve the names it uses and are not analyzed.
+#  The sources of the views outside .Rational, which a shell lists.
+sources=$(find "$views" -name '*.ada' -not -path '*/.*' | LC_ALL=C sort)
+
+#  The application view: its two sources are analyzed, the four of the
+#  view it imports resolve the names it uses and are not analyzed.
+analyze view --apex-view="$views/app.ss/main.wrk" \
+   --apex-import="$views/util.ss/main.wrk"
+expect_log view 'Apex view tests/apex_views/app.ss/main.wrk: 2 sources'
+expect_log view 'Apex import tests/apex_views/util.ss/main.wrk: 4 sources'
+expect_log view 'Unit lookup covers 6 sources, 2 of them analyzed'
+expect_findings view "$in_app"
+
+#  The imported view on its own, named in two arguments: all four of its
+#  sources are found under their Apex names, the child unit and the
+#  subunit too, and analyzed.
+analyze view_util --apex-view "$views/util.ss/main.wrk/"
+expect_log view_util 'Unit lookup covers 4 sources, 4 of them analyzed'
+expect_findings view_util "$in_util"
+
+#  The same through GPR projects.
 analyze app -P "$projects/app.gpr"
-expect_log app 'Unit lookup covers 5 sources, 1 of them analyzed'
+expect_log app 'Unit lookup covers 6 sources, 2 of them analyzed'
 expect_findings app "$in_app"
 
-#  The imported view on its own: all four of its sources are found under
-#  their Apex names, the child unit and the subunit too, and analyzed.
 analyze util -P "$projects/util.gpr"
 expect_log util 'Unit lookup covers 4 sources, 4 of them analyzed'
 expect_findings util "$in_util"
 
 #  Without a project: the sources named on the command line are analyzed
 #  and resolve one another whatever their names.
-analyze files $(find "$views" -name '*.ada' | LC_ALL=C sort)
-expect_log files 'Unit lookup covers 5 sources, 5 of them analyzed'
+analyze files $sources
+expect_log files 'Unit lookup covers 6 sources, 6 of them analyzed'
 expect_findings files "$in_app
 $in_util"
 
+#  A subsystem, or a directory that is not there, is not a view: the error
+#  names the views of the subsystem.
+expect_error() {
+   name=$1
+   message=$2
+   shift 2
+   if "$analyzer" -checks="$checks" "$@" >"$work/$name.log" 2>&1; then
+      echo "$name: expected an error" >&2
+      cat "$work/$name.log" >&2
+      exit 1
+   fi
+   expect_log "$name" "$message"
+}
+expect_error subsystem \
+   'tests/apex_views/util.ss is an Apex subsystem; name one of its views (main.wrk)' \
+   --apex-view=tests/apex_views/util.ss
+expect_error missing \
+   'Apex view not found: tests/apex_views/app.ss/old.wrk is not a directory' \
+   --apex-import=tests/apex_views/app.ss/old.wrk "$views/app.ss/main.wrk/main.2.ada"
+
 #  The compiler checks compile a project with gprbuild, which finds the
-#  sources by the project's naming scheme. Sources named on the command
-#  line are compiled by gcc, which looks for counters.ads: a warning says
-#  they could not be compiled.
+#  sources by the project's naming scheme. The sources of views, or named
+#  on the command line, are compiled by gcc, which is told the file of
+#  each unit: it would look for counters.ads.
 compiler='-checks=-*,Compiler_Warning'
-"$analyzer" "$compiler" -rule-param=Compiler_Warning.options=u \
-   -P "$projects/app.gpr" >"$work/compiler.log" 2>&1 || true
+spare='main.2.ada:6:4: warning: variable "Spare" is never read and never assigned (-gnatwu) [Compiler_Warning]'
+compile() {
+   name=$1
+   shift
+   "$analyzer" "$compiler" -rule-param=Compiler_Warning.options=u "$@" \
+      >"$work/$name.log" 2>&1 || true
+}
+expect_compiled() {
+   expect_log "$1" "$spare"
+   if grep -F 'could not compile' "$work/$1.log" >/dev/null; then
+      echo "$1: the sources did not compile cleanly" >&2
+      cat "$work/$1.log" >&2
+      exit 1
+   fi
+}
+compile compiler -P "$projects/app.gpr"
 if grep -F 'the compiler checks need' "$work/compiler.log" >/dev/null; then
    echo "Apex view compiler checks skipped: no GNAT compiler found"
 else
-   expect_log compiler \
-      'main.2.ada:6:4: warning: variable "Spare" is never read and never assigned (-gnatwu) [Compiler_Warning]'
-   if grep -F 'could not compile' "$work/compiler.log" >/dev/null; then
-      echo "compiler: the project did not compile cleanly" >&2
-      cat "$work/compiler.log" >&2
-      exit 1
-   fi
-   "$analyzer" "$compiler" -rule-param=Compiler_Warning.options=u \
-      $(find "$views" -name '*.ada' | LC_ALL=C sort) \
-      >"$work/compiler_files.log" 2>&1 || true
-   expect_log compiler_files 'the compiler checks could not compile'
+   expect_compiled compiler
+   compile compiler_views --apex-view="$views/app.ss/main.wrk" \
+      --apex-import="$views/util.ss/main.wrk"
+   expect_compiled compiler_views
+   compile compiler_files $sources
+   expect_compiled compiler_files
 fi
 
 echo "Apex view tests passed"

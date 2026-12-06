@@ -35,6 +35,11 @@ package Adalang_Analyzer.Project_Files is
    --  switch overrides a scenario variable's project-file default or
    --  ambient environment-variable value.
 
+   procedure Add_Import_Sources (Sources : File_Name_Vectors.Vector);
+   --  Records Sources as those of an imported project are recorded: they
+   --  join Lookup_Sources and are not analyzed. The sources of the Apex
+   --  views named with --apex-import come in this way.
+
    function Is_ObjectAda_Project (Project_File : String) return Boolean;
    --  True when Project_File names an ObjectAda project file rather than a
    --  GNAT project: its name ends in ".prj", in any case.

@@ -172,6 +172,11 @@ package body Adalang_Analyzer.Project_Files is
          return False;
    end View_Sets_SPARK_Mode;
 
+   procedure Add_Import_Sources (Sources : File_Name_Vectors.Vector) is
+   begin
+      Import_Sources.Append_Vector (Sources);
+   end Add_Import_Sources;
+
    function Is_ObjectAda_Project (Project_File : String) return Boolean is
      (ObjectAda_Projects.Is_ObjectAda_Project_Name (Project_File));
 

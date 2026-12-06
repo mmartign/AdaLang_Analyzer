@@ -86,10 +86,14 @@ it was saved on:
 alr exec -- ./bin/adalang_analyzer --recommended -P legacy/legacy.prj
 ```
 
-Sources named as Rational Apex and ApexAda name them (`counters.1.ada`,
-`counters.2.ada`) are analyzed through a GPR project that gives that naming
-scheme, one project a view
-([how](https://mmartign.github.io/AdaLang_Analyzer/configuration.html#rational-apex-and-apexada-sources)).
+The views of Rational Apex and ApexAda subsystems, whose sources are named
+`counters.1.ada` and `counters.2.ada`, are named directly
+([how](https://mmartign.github.io/AdaLang_Analyzer/configuration.html#rational-apex-and-apexada-sources)):
+
+```sh
+alr exec -- ./bin/adalang_analyzer --recommended \
+  --apex-view=app.ss/main.wrk --apex-import=util.ss/main.wrk
+```
 
 Create a SARIF quality gate for CI:
 

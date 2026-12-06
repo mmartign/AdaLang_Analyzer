@@ -9,9 +9,14 @@ with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with GNAT.OS_Lib;
+
+with Langkit_Support.Text;
+with Libadalang.Analysis;
+with Libadalang.Common;
 
 with Adalang_Analyzer.Config;     use Adalang_Analyzer.Config;
 with Adalang_Analyzer.Report;
@@ -276,6 +281,116 @@ package body Adalang_Analyzer.Compiler_Checks is
       return GNAT.OS_Lib.Locate_Exec_On_Path (Name);
    end Locate_Tool;
 
+   --  Writes to Path, as a GNAT mapping file (-gnatem), the file of each
+   --  compilation unit held by those of Sources, in their order, whose
+   --  names are not GNAT's ones (*.ads, *.adb): counters.1.ada for the
+   --  specification of Counters, as Rational Apex names it, or Sensors.SPC,
+   --  as an ObjectAda project may. Without it, gcc looks for counters.ads
+   --  and does not find the units the compiled source depends on, nor
+   --  takes counters.1.ada for the unit it holds. A file that does not
+   --  parse, or holds several units (gcc compiles neither), and a unit
+   --  already mapped are left out, as is a unit whose name Libadalang
+   --  cannot give. Returns the number of units mapped; when there is none,
+   --  no file is written.
+   function Write_Unit_Mapping
+     (Path    : String;
+      Sources : File_Name_Vectors.Vector) return Natural
+   is
+      use type Libadalang.Common.Ada_Node_Kind_Type;
+      use type Libadalang.Common.Analysis_Unit_Kind;
+
+      Context : constant Libadalang.Analysis.Analysis_Context :=
+        Libadalang.Analysis.Create_Context
+          (Charset     => Project_Files.Source_Charset,
+           File_Reader => Project_Files.Source_Reader);
+      Done    : String_Sets.Set;
+      Units   : String_Sets.Set;
+      Mapping : Ada.Text_IO.File_Type;
+      Count   : Natural := 0;
+
+      --  The key the mapping file gives Item: its name in lower case,
+      --  followed by "%s" for a specification and "%b" for a body or a
+      --  subunit; "" when Libadalang cannot tell its name or kind.
+      function Key (Item : Libadalang.Analysis.Compilation_Unit) return String
+      is
+         Parts : constant Libadalang.Analysis.Unbounded_Text_Type_Array :=
+           Item.P_Syntactic_Fully_Qualified_Name;
+         Name  : Ada.Strings.Unbounded.Unbounded_String;
+      begin
+         for I in Parts'Range loop
+            if I > Parts'First then
+               Ada.Strings.Unbounded.Append (Name, ".");
+            end if;
+            Ada.Strings.Unbounded.Append
+              (Name,
+               Langkit_Support.Text.To_UTF8
+                 (Langkit_Support.Text.To_Text (Parts (I))));
+         end loop;
+         return Ada.Characters.Handling.To_Lower
+                  (Ada.Strings.Unbounded.To_String (Name))
+           & (if Item.P_Unit_Kind = Libadalang.Common.Unit_Specification
+              then "%s" else "%b");
+      exception
+         when Libadalang.Common.Property_Error =>
+            return "";
+      end Key;
+
+      procedure Map (File : String) is
+         Full : constant String := Ada.Directories.Full_Name (File);
+      begin
+         if Done.Contains (Full)
+           or else Ada.Characters.Handling.To_Lower
+                     (Ada.Directories.Extension (Full)) in "ads" | "adb"
+         then
+            return;
+         end if;
+         Done.Include (Full);
+
+         declare
+            Unit : constant Libadalang.Analysis.Analysis_Unit :=
+              Context.Get_From_File (Full);
+            Root : constant Libadalang.Analysis.Ada_Node := Unit.Root;
+            Item : Libadalang.Analysis.Compilation_Unit;
+         begin
+            if Unit.Has_Diagnostics or else Root.Is_Null then
+               return;
+            elsif Root.Kind = Libadalang.Common.Ada_Compilation_Unit then
+               Item := Root.As_Compilation_Unit;
+            elsif Root.Kind = Libadalang.Common.Ada_Compilation_Unit_List
+              and then Root.Children_Count = 1
+            then
+               Item := Root.Child (1).As_Compilation_Unit;
+            else
+               return;
+            end if;
+
+            declare
+               Unit_Key : constant String := Key (Item);
+            begin
+               if Unit_Key = "" or else Units.Contains (Unit_Key) then
+                  return;
+               end if;
+               Units.Include (Unit_Key);
+               if Count = 0 then
+                  Ada.Text_IO.Create (Mapping, Ada.Text_IO.Out_File, Path);
+               end if;
+               Ada.Text_IO.Put_Line (Mapping, Unit_Key);
+               Ada.Text_IO.Put_Line (Mapping, Ada.Directories.Simple_Name (Full));
+               Ada.Text_IO.Put_Line (Mapping, Full);
+               Count := Count + 1;
+            end;
+         end;
+      end Map;
+   begin
+      for File of Sources loop
+         Map (File);
+      end loop;
+      if Ada.Text_IO.Is_Open (Mapping) then
+         Ada.Text_IO.Close (Mapping);
+      end if;
+      return Count;
+   end Write_Unit_Mapping;
+
    procedure Analyze (Sources : Source_Set) is
       Files         : File_Name_Vectors.Vector renames Sources.Files;
       Lookup_Files  : File_Name_Vectors.Vector renames Sources.Lookup_Files;
@@ -330,7 +445,18 @@ package body Adalang_Analyzer.Compiler_Checks is
       procedure Compile_Files (Gcc : String) is
          Directories : String_Sets.Set;
          Includes    : File_Name_Vectors.Vector;
+         Mapping     : constant String :=
+           Ada.Directories.Compose (Work_Dir, "units.map");
       begin
+         --  Where gcc finds the units the compiled sources depend on: the
+         --  file of each unit whose file name is not GNAT's, then the
+         --  directories of the sources.
+         if Write_Unit_Mapping
+              (Mapping, File_Name_Vectors."&" (Files, Lookup_Files)) > 0
+         then
+            Includes.Append ("-gnatem=" & Mapping);
+         end if;
+
          for File of Lookup_Files loop
             declare
                Directory : constant String :=
