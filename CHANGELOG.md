@@ -7,6 +7,22 @@ and versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-07
+
+Rational Apex and ApexAda views: `--apex-view` analyzes the sources of a
+view and `--apex-import` reads those of the views it imports, with no GPR
+project to write; and the compiler checks now compile sources whose file
+names are not GNAT's (`counters.1.ada`, ObjectAda's `Sensors.SPC`).
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-07), no finding changes and every `--verify` obligation has the
+verdict it had with 1.17.11, so the gap ledger stays at 12,341 of the
+15,043 checks GNATprove proves (82.0%). The SPARK testsuite comparison is
+unchanged. For sources named as GNAT names them nothing changes: no
+mapping file is written. The Apex options have been tried on views
+written for the test (`tests/apex_views`), not yet on a view saved by
+Apex.
+
 ### Added
 
 - `--apex-view=<dir>` analyzes the sources of a Rational Apex or ApexAda
