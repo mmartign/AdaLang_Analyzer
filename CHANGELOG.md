@@ -31,6 +31,19 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   AWS 10, gnatcoll 4, SPARKNaCl 1) and none fewer; in the SPARK testsuite
   four checks move from "AdaLang conservative" to "Both safe".
 
+### Fixed
+
+- The Z3 of the Linux release archive, GNATprove's, needs the GNU C
+  library 2.38, not the 2.35 the archive is for: on Ubuntu 22.04 and
+  Debian 12 it did not start, which the analyzer takes for an unknown
+  answer, so that `--verify` proved nothing that needs the solvers, with
+  no warning. So in every Linux archive since 1.17.2; setting `ADALANG_Z3`
+  to another Z3 works around it. The Linux archive now carries Z3 4.15.4,
+  the version GNATprove 16.1.0 ships, as Z3's own release builds it for
+  manylinux2014 (C library 2.14). The release script stops if a program
+  of the Linux archive needs a newer C library than 2.35, or if a
+  packaged solver does not answer a query.
+
 ## [1.18.0] - 2026-12-07
 
 Rational Apex and ApexAda views: `--apex-view` analyzes the sources of a

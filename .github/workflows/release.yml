@@ -112,7 +112,9 @@ jobs:
             alire-builds-${{ runner.os }}-${{ hashFiles('alire.toml') }}-
 
       # The archive carries the CVC5 and Z3 that --verify runs, those of
-      # the GNATprove the CI tests with.
+      # the GNATprove the CI tests with; on Linux, Z3's own build of the
+      # same Z3 (see build-release.sh), GNATprove's needing a newer C
+      # library than the archive is for.
       - name: Install the SPARK solvers
         run: alr -n install gnatprove=16.1.0
 

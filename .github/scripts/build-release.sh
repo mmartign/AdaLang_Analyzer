@@ -7,19 +7,35 @@
 #    <platform>  the name the archive carries: linux-x86_64, macos-arm64,
 #                windows-x86_64, ...
 #  Run from the repository root, after "alr -n install gnatprove" (the
-#  solvers are taken from it: SPARK_DIR, by default ~/.alire/libexec/spark).
+#  solvers are taken from it: SPARK_DIR, by default ~/.alire/libexec/spark;
+#  on Linux, Z3 is taken from Z3's own release of the same version).
 #
 #  The executable needs nothing outside the system: the GNAT run time is
 #  linked in by the binder, GMP is linked in from its static library, and on
 #  Windows the whole executable is static. The script stops if the result
-#  depends on any other library, then runs the packaged executable with no
-#  toolchain or solver on PATH.
+#  depends on any other library, on Linux if a program packaged needs a
+#  newer C library than the oldest the archive is for, or if a solver does
+#  not answer; then it runs the packaged executable with no toolchain or
+#  solver on PATH.
 
 set -eu
 
 platform=$1
 out=$2
 spark=${SPARK_DIR:-$HOME/.alire/libexec/spark}
+
+#  The oldest GNU C library the Linux archive is for, that of the build
+#  runner (Ubuntu 22.04): each program packaged is checked against it.
+glibc_floor=2.35
+
+#  GNATprove's Z3 for Linux needs the C library 2.38 (it calls the C23
+#  __isoc23_strtol): started with an older one it does not run, which the
+#  analyzer takes for an unknown answer, and then proves nothing with the
+#  solvers. The Linux archive carries instead the Z3 of the same version
+#  that Z3's own Python wheel for manylinux2014 holds, which needs 2.14.
+z3_version=4.15.4
+z3_wheel=z3_solver-$z3_version.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+z3_wheel_sha256=7e103a6f203f505b8b8b8e5c931cc407c95b61556512d4921c1ddc0b3f41b08e
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' alire.toml)
 name=adalang_analyzer-$version-$platform
 stage=$out/$name
@@ -83,9 +99,27 @@ for solver in cvc5 z3; do
    [ -f "$spark/bin/$solver$exe" ] || fail "no $solver in $spark/bin"
    cp "$spark/bin/$solver$exe" "$stage/bin/"
 done
+if [ $host = linux ]; then
+   grep -a -q -F "Z3 $z3_version.0" "$spark/bin/z3" ||
+      fail "GNATprove's Z3 is not $z3_version: change z3_version and z3_wheel_sha256"
+   wheel=$out/$z3_wheel
+   curl -fsSL --retry 3 -o "$wheel" \
+      "https://github.com/Z3Prover/z3/releases/download/z3-$z3_version/$z3_wheel"
+   echo "$z3_wheel_sha256  $wheel" | sha256sum -c - >/dev/null ||
+      fail "$z3_wheel has not the SHA-256 expected"
+   rm -f "$stage/bin/z3"
+   unzip -p "$wheel" "z3_solver-$z3_version.0.data/data/bin/z3" >"$stage/bin/z3"
+   chmod 755 "$stage/bin/z3"
+   rm -f "$wheel"
+   case $("$stage/bin/z3" --version) in
+      "Z3 version $z3_version "*) ;;
+      *) fail "the Z3 of $z3_wheel is not $z3_version" ;;
+   esac
+fi
 cp README.md CHANGELOG.md LICENSE NOTICE "$stage/"
 
-#  The solvers' licenses, as the GNATprove distribution ships them.
+#  The solvers' licenses, as the GNATprove distribution ships them (Z3's
+#  own release is under the same license).
 cp "$spark/COPYING" "$stage/licenses/cvc5-COPYING.txt"
 cp "$spark/LICENSE.txt" "$stage/licenses/z3-LICENSE.txt"
 for file in "$spark"/licenses/*; do
@@ -111,10 +145,18 @@ case $host in
          if ldd "$program" | grep -v -E "$allowed" | grep -q '=>'; then
             fail "$program needs a library outside the C library"
          fi
+         #  A statically linked program has no versioned symbol.
+         glibc=$(objdump -T "$program" 2>/dev/null |
+                 grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' |
+                 sort -u -V | tail -n 1)
+         echo "   newest C library version it needs: ${glibc:-none}"
+         if [ -n "$glibc" ] &&
+            [ "$(printf '%s\n%s\n' "$glibc" "$glibc_floor" |
+                 sort -V | tail -n 1)" != "$glibc_floor" ]
+         then
+            fail "$program needs the C library $glibc, newer than $glibc_floor"
+         fi
       done
-      glibc=$(objdump -T "$stage/bin/adalang_analyzer" |
-              grep -o 'GLIBC_[0-9.]*' | sort -u -V | tail -n 1)
-      echo "newest C library version the analyzer needs: $glibc"
       ;;
    macos)
       for program in "$stage"/bin/*; do
@@ -148,6 +190,33 @@ case $host in
       fi
       ;;
 esac
+
+#  --- the solvers ----------------------------------------------------------
+
+#  Each solver packaged must start and answer, with no toolchain on PATH. A
+#  solver that does not start is to the analyzer one that does not know,
+#  and the smoke test below counts its runs all the same.
+say "the solvers answer"
+printf '(set-logic ALL)\n(assert false)\n(check-sat)\n' >"$out/false.smt2"
+for solver in cvc5 z3; do
+   case $host in
+      windows)
+         answer=$(cd "$out" &&
+                  PATH=/usr/bin "$name/bin/$solver.exe" false.smt2 |
+                  tr -d '\r') || true
+         ;;
+      *)
+         answer=$(cd "$out" &&
+                  env -i PATH=/usr/bin:/bin "$name/bin/$solver" false.smt2) ||
+           true
+         ;;
+   esac
+   echo "$solver: ${answer:-no answer}"
+   [ "$answer" = unsat ] || fail "the packaged $solver does not answer"
+done
+rm -f "$out/false.smt2"
+cvc5_line=$("$stage/bin/cvc5$exe" --version | head -n 1 | tr -d '\r')
+z3_line=$("$stage/bin/z3$exe" --version | tr -d '\r')
 
 #  --- third-party notice -------------------------------------------------
 
@@ -184,17 +253,29 @@ say "third-party notice"
          ;;
    esac
    echo
-   echo "bin/cvc5$exe and bin/z3$exe are the solvers of the GNATprove"
-   echo "distribution that Alire installs (\`alr install gnatprove\`), as it"
-   echo "ships them: \`--verify\` runs them. CVC5 is under the modified BSD"
+   case $host in
+      linux)
+         echo "bin/cvc5 is the CVC5 of the GNATprove distribution that Alire"
+         echo "installs (\`alr install gnatprove\`), as it ships it. bin/z3 is"
+         echo "Z3 $z3_version as Z3's own release ships it in $z3_wheel:"
+         echo "GNATprove's Z3 of that version needs a newer C library."
+         echo "\`--verify\` runs them."
+         ;;
+      *)
+         echo "bin/cvc5$exe and bin/z3$exe are the solvers of the GNATprove"
+         echo "distribution that Alire installs (\`alr install gnatprove\`), as it"
+         echo "ships them: \`--verify\` runs them."
+         ;;
+   esac
+   echo "CVC5 is under the modified BSD"
    echo "license and is linked with LibPoly (LGPL-3.0-or-later), see"
    echo "licenses/cvc5-COPYING.txt and licenses/lgpl-3.0.txt; Z3 is under the"
    echo "MIT license, see licenses/z3-LICENSE.txt."
    echo
    echo "| Solver | Version |"
    echo "| --- | --- |"
-   echo "| CVC5 | $("$stage/bin/cvc5$exe" --version | head -n 1 | tr -d '\r') |"
-   echo "| Z3 | $("$stage/bin/z3$exe" --version | tr -d '\r') |"
+   echo "| CVC5 | $cvc5_line |"
+   echo "| Z3 | $z3_line |"
    echo
    echo "The source of this release is its tag, v$version, at"
    echo "https://github.com/mmartign/AdaLang_Analyzer; the source of each"
