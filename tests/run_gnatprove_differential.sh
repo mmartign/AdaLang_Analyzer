@@ -147,7 +147,7 @@ if grep -F 'Success: all checks proved' "$broken_gnatprove_log" >/dev/null; then
 fi
 
 broken_summary=obj/verification_differential_broken/gnatprove/gnatprove.out
-grep -F 'Analyzed 77 units' "$broken_summary" >/dev/null
+grep -F 'Analyzed 79 units' "$broken_summary" >/dev/null
 for unit in verification_vc_error verification_loop_vc_broken \
   verification_initialization_error verification_symbolic_call \
   verification_symbolic_join verification_mutation_contracts \
@@ -215,7 +215,9 @@ for unit in verification_vc_error verification_loop_vc_broken \
   verification_deref_bounds \
   verification_mutation_deref_bounds \
   verification_declared_bounds \
-  verification_mutation_declared_bounds; do
+  verification_mutation_declared_bounds \
+  verification_result_bounds \
+  verification_mutation_result_bounds; do
    if ! grep -F "in unit $unit," "$broken_summary" >/dev/null; then
       echo "GNATprove did not analyze $unit in the broken corpus" >&2
       exit 1
@@ -2168,12 +2170,15 @@ PYTHON
 
 #  Array bounds, check by check: each check proved in
 #  verification_deref_bounds, where the bounds of X.all are those X'First
-#  and X'Last give, and in verification_declared_bounds, where a local
-#  array has the bounds its declaration gives it, is proved by GNATprove at
-#  its line, and so is each overflow, index, range, length and dereference
-#  check GNATprove reports there; GNATprove refuses each claim
-#  verification_mutation_deref_bounds and
-#  verification_mutation_declared_bounds seed.
+#  and X'Last give, in verification_declared_bounds, where a local array
+#  has the bounds its declaration gives it, and in
+#  verification_result_bounds, where F'Result has the bounds of what is
+#  returned, X'Old those of X and a component those its discriminant gives,
+#  is proved by GNATprove at its line, and so is each overflow, index,
+#  range, length and dereference check GNATprove reports there; GNATprove
+#  refuses each claim verification_mutation_deref_bounds,
+#  verification_mutation_declared_bounds and
+#  verification_mutation_result_bounds seed.
 bounds_results=$(mktemp "${TMPDIR:-/tmp}/adalang-gnatprove-diff-bounds.XXXXXX")
 bounds_log=$(mktemp "${TMPDIR:-/tmp}/gnatprove-diff-bounds.XXXXXX")
 trap 'rm -f "$results" "$gnatprove_log" "$broken_results" "$broken_gnatprove_log" "$flow_log" "$flow_broken_log" "$pair_results" "$pair_log" "$pieces_results" "$pieces_log" "$kept_results" "$kept_log" "$checks_results" "$checks_log" "$frame_results" "$frame_log" "$reach_results" "$reach_log" "$batch29_results" "$batch29_log" "$abstract_log" "$walk_results" "$walk_log" "$case_results" "$case_log" "$contracts_results" "$contracts_log" "$bounds_results" "$bounds_log"' \
@@ -2188,7 +2193,11 @@ status=0
   tests/verification_declared_bounds.ads \
   tests/verification_declared_bounds.adb \
   tests/verification_mutation_declared_bounds.ads \
-  tests/verification_mutation_declared_bounds.adb || status=$?
+  tests/verification_mutation_declared_bounds.adb \
+  tests/verification_result_bounds.ads \
+  tests/verification_result_bounds.adb \
+  tests/verification_mutation_result_bounds.ads \
+  tests/verification_mutation_result_bounds.adb || status=$?
 if [ "$status" -gt 1 ]; then
    echo "AdaLang Analyzer array bounds run failed with status $status" >&2
    exit "$status"
@@ -2197,7 +2206,8 @@ fi
   --level=2 --report=all --output=oneline \
   -u verification_deref_bounds.adb verification_mutation_deref_bounds.adb \
   verification_declared_bounds.adb \
-  verification_mutation_declared_bounds.adb >"$bounds_log" 2>&1 || true
+  verification_mutation_declared_bounds.adb verification_result_bounds.adb \
+  verification_mutation_result_bounds.adb >"$bounds_log" 2>&1 || true
 
 python3 - "$bounds_results" "$bounds_log" quality/verification_mutations.tsv <<'PYTHON'
 import json
@@ -2215,9 +2225,11 @@ kinds = {"assertion": ("assertion",),
          "pointer-dereference": ("pointer dereference check",),
          "precondition": ("precondition",),
          "postcondition": ("postcondition",)}
-clean = ("verification_deref_bounds", "verification_declared_bounds")
+clean = ("verification_deref_bounds", "verification_declared_bounds",
+         "verification_result_bounds")
 broken = ("verification_mutation_deref_bounds",
-          "verification_mutation_declared_bounds")
+          "verification_mutation_declared_bounds",
+          "verification_mutation_result_bounds")
 
 
 def fail(message):
@@ -2277,8 +2289,8 @@ for row in open(sys.argv[3]):
     if key not in refused:
         fail(f"GNATprove does not refuse {field[0]}: {key}")
     seeded += 1
-if seeded != 12:
-    fail(f"{seeded} seeded claims, not 12")
+if seeded != 20:
+    fail(f"{seeded} seeded claims, not 20")
 print(f"array bounds: {agreed} checks proved here, each proved by "
       f"GNATprove; GNATprove refuses the {seeded} claims the mutation seeds")
 PYTHON

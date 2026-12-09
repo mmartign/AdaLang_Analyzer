@@ -116,6 +116,22 @@ package body Adalang_Analyzer.VC_Prover is
      (Length (Path) >= Entry_Path'Length
       and then Slice (Path, 1, Entry_Path'Length) = Entry_Path);
 
+   --  The paths of the keys, under the key of a function, of the first and
+   --  the last bound of its result where that is an array (Assign_Result):
+   --  "~" is no part of an Ada name, nor of another path.
+   Result_First_Path : constant String := "~rf";
+   Result_Last_Path  : constant String := "~rl";
+
+   --  The key of the first (Path Result_First_Path) or the last
+   --  (Result_Last_Path) bound of the result of the function whose key is
+   --  Function_Key.
+   function Result_Bound_Key
+     (Function_Key : Libadalang.Analysis.Ada_Node;
+      Path         : String) return Symbol_Key is
+     (Object    => Function_Key,
+      Component => Libadalang.Analysis.No_Ada_Node,
+      Path      => To_Unbounded_String (Path));
+
    function Is_Loop_Entry
      (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean is
      (not Libadalang.Analysis.Is_Null (Node)
@@ -2123,6 +2139,133 @@ package body Adalang_Analyzer.VC_Prover is
       Length := To_Unbounded_String (Length_Name);
    end Object_Bound_Symbols;
 
+   --  The term for the component Field of the record Prefix names (below).
+   function Component_Of
+     (Prefix     : Libadalang.Analysis.Name;
+      Field      : Libadalang.Analysis.Ada_Node;
+      Field_Type : Libadalang.Analysis.Base_Type_Decl;
+      Node       : Libadalang.Analysis.Ada_Node'Class;
+      Context    : in out Translation_Context;
+      Sort       : Scalar_Sort) return Unbounded_String;
+
+   --  The term for Dotted'First, 'Last or 'Length (Name), Dotted a
+   --  component of a record whose definition constrains its one index with
+   --  a range each bound of which is static or a discriminant alone: the
+   --  value, or the term of that discriminant of the same record, which
+   --  fixes the bounds of the component for as long as it does not change
+   --  (RM 3.7(18)). Empty, Context untouched or not supported, where the
+   --  component is not one such.
+   function Component_Bounds_Term
+     (Dotted  : Libadalang.Analysis.Dotted_Name;
+      Name    : String;
+      Node    : Libadalang.Analysis.Ada_Node'Class;
+      Context : in out Translation_Context) return Unbounded_String
+   is
+      Field : constant Libadalang.Analysis.Ada_Node :=
+        (if Dotted.F_Suffix.Kind = Libadalang.Common.Ada_Identifier
+         then Referenced_Key (Dotted.F_Suffix)
+         else Libadalang.Analysis.No_Ada_Node);
+      Decl       : Libadalang.Analysis.Basic_Decl;
+      Type_Expr  : Libadalang.Analysis.Type_Expr;
+      Constraint : Libadalang.Analysis.Constraint;
+      Item       : Libadalang.Analysis.Ada_Node;
+
+      function Bound_Term
+        (Bound : Libadalang.Analysis.Expr) return Unbounded_String
+      is
+         Inner : Libadalang.Analysis.Expr := Bound;
+      begin
+         while Inner.Kind = Libadalang.Common.Ada_Paren_Expr loop
+            Inner := Inner.As_Paren_Expr.F_Expr;
+         end loop;
+         if Inner.Kind = Libadalang.Common.Ada_Identifier
+           and then not Libadalang.Analysis.Is_Null
+                          (Inner.As_Name.P_Referenced_Decl)
+           and then Inner.As_Name.P_Referenced_Decl.Kind =
+             Libadalang.Common.Ada_Discriminant_Spec
+         then
+            return Component_Of
+              (Dotted.F_Prefix,
+               Canonical_Discriminant (Referenced_Key (Inner)),
+               Inner.P_Expression_Type, Node, Context, Integer_Sort);
+         end if;
+         declare
+            Value : constant Domain.Abstract_Int :=
+              Eval.Integer_Value (Inner, Domain.Empty_Flow_State);
+         begin
+            if Value.Known and then Inner.P_Is_Static_Expr then
+               return To_Unbounded_String (SMT_Integer (Value.Value));
+            end if;
+         end;
+         return Null_Unbounded_String;
+      exception
+         when others =>
+            return Null_Unbounded_String;
+      end Bound_Term;
+   begin
+      if Libadalang.Analysis.Is_Null (Field)
+        or else Field.Kind /= Libadalang.Common.Ada_Defining_Name
+      then
+         return Null_Unbounded_String;
+      end if;
+      Decl := Field.As_Defining_Name.P_Basic_Decl;
+      if Libadalang.Analysis.Is_Null (Decl)
+        or else Decl.Kind /= Libadalang.Common.Ada_Component_Decl
+      then
+         return Null_Unbounded_String;
+      end if;
+      Type_Expr := Decl.As_Component_Decl.F_Component_Def.F_Type_Expr;
+      if Libadalang.Analysis.Is_Null (Type_Expr)
+        or else Type_Expr.Kind not in
+          Libadalang.Common.Ada_Subtype_Indication_Range
+        or else Libadalang.Analysis.Is_Null
+                  (Type_Expr.As_Subtype_Indication.F_Constraint)
+      then
+         return Null_Unbounded_String;
+      end if;
+      Constraint := Type_Expr.As_Subtype_Indication.F_Constraint;
+      if Constraint.Kind /= Libadalang.Common.Ada_Composite_Constraint
+        or else Constraint.As_Composite_Constraint.P_Is_Discriminant_Constraint
+        or else Constraint.As_Composite_Constraint.F_Constraints
+                  .Children_Count /= 1
+      then
+         return Null_Unbounded_String;
+      end if;
+      Item := Constraint.As_Composite_Constraint.F_Constraints.Child (1);
+      if Item.Kind = Libadalang.Common.Ada_Composite_Constraint_Assoc then
+         Item := Item.As_Composite_Constraint_Assoc.F_Constraint_Expr
+           .As_Ada_Node;
+      end if;
+      if Item.Kind /= Libadalang.Common.Ada_Bin_Op
+        or else Item.As_Bin_Op.F_Op.Kind /=
+          Libadalang.Common.Ada_Op_Double_Dot
+      then
+         return Null_Unbounded_String;
+      end if;
+      declare
+         First : constant Unbounded_String :=
+           Bound_Term (Item.As_Bin_Op.F_Left);
+         Last  : constant Unbounded_String :=
+           (if Context.Supported and then Length (First) > 0
+            then Bound_Term (Item.As_Bin_Op.F_Right)
+            else Null_Unbounded_String);
+      begin
+         if not Context.Supported or else Length (First) = 0
+           or else Length (Last) = 0
+         then
+            return Null_Unbounded_String;
+         end if;
+         return
+           (if Name = "first" then First
+            elsif Name = "last" then Last
+            else "(ite (<= " & First & " " & Last & ") (+ (- " & Last & " " &
+                 First & ") 1) 0)");
+      end;
+   exception
+      when others =>
+         return Null_Unbounded_String;
+   end Component_Bounds_Term;
+
    --  The term for Prefix'First, Prefix'Last or Prefix'Length (Name, in
    --  normalized form) of the Dimension-th index. A bound a declaration
    --  fixes is its literal value. Otherwise, for an array object, the
@@ -2133,7 +2276,10 @@ package body Adalang_Analyzer.VC_Prover is
    --  designates an array, the three are functions of the token of the
    --  value (Access_Bounds_Term), and so are those of X.all, the array X
    --  designates. A local array's symbols are tied to the bounds its
-   --  declaration gives where it is elaborated (With_Declared_Bounds).
+   --  declaration gives where it is elaborated (With_Declared_Bounds). Those
+   --  of X'Old and X'Loop_Entry are those of X; those of F'Result, those
+   --  the returns gave it (Assign_Result); those of a component, the ones
+   --  its definition gives (Component_Bounds_Term).
    function Array_Attribute_Term
      (Prefix    : Libadalang.Analysis.Name;
       Name      : String;
@@ -2149,6 +2295,68 @@ package body Adalang_Analyzer.VC_Prover is
         Libadalang.Analysis.No_Basic_Decl;
       Bounds      : Domain.Abstract_Range := Domain.Unknown_Range;
    begin
+      --  X'Old and X'Loop_Entry, X an array object or a parameter: the
+      --  bounds of X, which do not change while X exists.
+      if Prefix.Kind = Libadalang.Common.Ada_Attribute_Ref
+        and then Adalang_Analyzer.Text_Utils.Normalize_Rule_Name
+          (Adalang_Analyzer.Ada_Text.Node_Text
+             (Prefix.As_Attribute_Ref.F_Attribute)) in "old" | "loop-entry"
+        and then Prefix.As_Attribute_Ref.F_Args.Children_Count = 0
+        and then Prefix.As_Attribute_Ref.F_Prefix.Kind in
+          Libadalang.Common.Ada_Identifier | Libadalang.Common.Ada_Dotted_Name
+        and then not Libadalang.Analysis.Is_Null
+          (Array_Object_Key (Context, Prefix.As_Attribute_Ref.F_Prefix))
+      then
+         return Array_Attribute_Term
+           (Prefix.As_Attribute_Ref.F_Prefix, Name, Node, Context, Dimension);
+      end if;
+
+      --  F'Result: the bounds the returns gave it (Assign_Result), joined
+      --  where the exit is. Nothing where a way to the exit gave none: the
+      --  root of a key has no binding to be read in its place, and would be
+      --  one value for every call of F.
+      if Dimension = 1
+        and then Prefix.Kind = Libadalang.Common.Ada_Attribute_Ref
+        and then Adalang_Analyzer.Text_Utils.Normalize_Rule_Name
+          (Adalang_Analyzer.Ada_Text.Node_Text
+             (Prefix.As_Attribute_Ref.F_Attribute)) = "result"
+        and then Prefix.As_Attribute_Ref.F_Prefix.Kind in
+          Libadalang.Common.Ada_Name
+      then
+         declare
+            Decl : constant Libadalang.Analysis.Basic_Decl :=
+              Prefix.As_Attribute_Ref.F_Prefix.As_Name.P_Referenced_Decl;
+            Key  : constant Libadalang.Analysis.Ada_Node :=
+              (if Libadalang.Analysis.Is_Null (Decl)
+               then Libadalang.Analysis.No_Ada_Node
+               else Result_Key (Decl));
+            First_Key : constant Symbol_Key :=
+              Result_Bound_Key (Key, Result_First_Path);
+            Last_Key  : constant Symbol_Key :=
+              Result_Bound_Key (Key, Result_Last_Path);
+         begin
+            if not Libadalang.Analysis.Is_Null (Key)
+              and then Binding_Index (Context.Symbols, First_Key) /= 0
+              and then Binding_Index (Context.Symbols, Last_Key) /= 0
+            then
+               declare
+                  First : constant String := To_String
+                    (Context.Symbols.Bindings.Element
+                       (Binding_Index (Context.Symbols, First_Key)).Term);
+                  Last  : constant String := To_String
+                    (Context.Symbols.Bindings.Element
+                       (Binding_Index (Context.Symbols, Last_Key)).Term);
+               begin
+                  return To_Unbounded_String
+                    (if Name = "first" then First
+                     elsif Name = "last" then Last
+                     else "(ite (<= " & First & " " & Last & ") (+ (- " &
+                          Last & " " & First & ") 1) 0)");
+               end;
+            end if;
+         end;
+      end if;
+
       if Prefix.Kind in Libadalang.Common.Ada_Name then
          Prefix_Decl := Prefix.P_Referenced_Decl;
       end if;
@@ -2227,6 +2435,23 @@ package body Adalang_Analyzer.VC_Prover is
             Term  : constant Unbounded_String :=
               Access_Bounds_Term
                 (Prefix.As_Explicit_Deref.F_Prefix, Name, Trial);
+         begin
+            if Trial.Supported and then Length (Term) > 0 then
+               Context := Trial;
+               return Term;
+            end if;
+         end;
+      end if;
+
+      --  A component whose index constraint is static or a discriminant
+      --  of its record (Component_Bounds_Term).
+      if Dimension = 1
+        and then Prefix.Kind = Libadalang.Common.Ada_Dotted_Name
+      then
+         declare
+            Trial : Translation_Context := Context;
+            Term  : constant Unbounded_String :=
+              Component_Bounds_Term (Prefix.As_Dotted_Name, Name, Node, Trial);
          begin
             if Trial.Supported and then Length (Term) > 0 then
                Context := Trial;
@@ -7253,10 +7478,17 @@ package body Adalang_Analyzer.VC_Prover is
    --  call would not give, is left out. The actuals are translated as
    --  Applied_Call_Term translated them, to the same terms.
    procedure Assume_Result_Contract
-     (Call    : Libadalang.Analysis.Name'Class;
-      Term    : Unbounded_String;
-      Context : in out Translation_Context)
+     (Call       : Libadalang.Analysis.Name'Class;
+      Term       : Unbounded_String;
+      Context    : in out Translation_Context;
+      First_Term : Unbounded_String := Null_Unbounded_String;
+      Last_Term  : Unbounded_String := Null_Unbounded_String)  --  adalang-analyzer: ignore Swappable_Parameters
    is
+      --  An array result, whose bounds are First_Term and Last_Term: they
+      --  stand for F'Result'First and F'Result'Last in the postcondition,
+      --  and nothing for F'Result itself, of which a conjunct that reads
+      --  it has no term and is left out.
+      Bounds_Mode : constant Boolean := Length (First_Term) > 0;
       Max_Formals   : constant := 16;
       Function_Name : constant Libadalang.Analysis.Name := Called_Name (Call);
       Pre    : Libadalang.Analysis.Expr;
@@ -7329,7 +7561,12 @@ package body Adalang_Analyzer.VC_Prover is
          return;
       end if;
       Result_Sort := Expression_Sort (Call);
-      if not Result_Sort.Supported or else Result_Sort.Sort = Opaque_Sort then
+      if Bounds_Mode then
+         if Length (Last_Term) = 0 then
+            return;
+         end if;
+      elsif not Result_Sort.Supported or else Result_Sort.Sort = Opaque_Sort
+      then
          return;
       end if;
       Result_Contract (Function_Name, Pre, Post, Part);
@@ -7464,10 +7701,22 @@ package body Adalang_Analyzer.VC_Prover is
                Bind (Twins (Index), Index);
             end if;
          end loop;
-         Set_Binding
-           (Callee.Symbols,
-            (Key => Plain_Key (Key), Sort => Result_Sort.Sort, Term => Term));
-         Domain.Flow_Set_Initialized (Callee.State, Key, Domain.Bool_True);
+         if Bounds_Mode then
+            Set_Binding
+              (Callee.Symbols,
+               (Key  => Result_Bound_Key (Key, Result_First_Path),
+                Sort => Integer_Sort, Term => First_Term));
+            Set_Binding
+              (Callee.Symbols,
+               (Key  => Result_Bound_Key (Key, Result_Last_Path),
+                Sort => Integer_Sort, Term => Last_Term));
+         else
+            Set_Binding
+              (Callee.Symbols,
+               (Key => Plain_Key (Key), Sort => Result_Sort.Sort,
+                Term => Term));
+            Domain.Flow_Set_Initialized (Callee.State, Key, Domain.Bool_True);
+         end if;
 
          if not Libadalang.Analysis.Is_Null (Pre) then
             declare
@@ -7677,6 +7926,342 @@ package body Adalang_Analyzer.VC_Prover is
          return Libadalang.Analysis.No_Ada_Node;
    end Result_Key;
 
+   --  The first (Tag "vf") or the last ("vl") bound of the array value
+   --  whose token is Token, of an array type whose first subtype is Typ's:
+   --  a function of the token, one value having one pair of bounds. It is
+   --  given only to the token of a call, a function of its arguments
+   --  (Applied_Call_Term): two calls with the same arguments give the same
+   --  value.
+   function Value_Bound_Term
+     (Typ   : Libadalang.Analysis.Base_Type_Decl;
+      Token : Unbounded_String;
+      Tag   : String) return Unbounded_String
+   is
+      Base : constant Libadalang.Analysis.Base_Type_Decl :=
+        Typ.P_Base_Subtype;
+   begin
+      if Libadalang.Analysis.Is_Null (Base)
+        or else Libadalang.Analysis.Is_Null (Base.P_Defining_Name)
+      then
+         return Null_Unbounded_String;
+      end if;
+      return To_Unbounded_String
+        ("(" & Function_Symbol (Base.P_Defining_Name, "~" & Tag & "!1O>I") &
+         " " & To_String (Token) & ")");
+   exception
+      when others =>
+         return Null_Unbounded_String;
+   end Value_Bound_Term;
+
+   --  The terms of the two bounds of the value of Value, an array of one
+   --  index whose nominal subtype is unconstrained, so that there is no
+   --  applicable index constraint (RM 4.3.3(11)): an array object, a
+   --  component or what an access value designates (Array_Attribute_Term);
+   --  a slice L .. H or X'Range; a string literal or a positional aggregate,
+   --  from the first value of the index subtype (RM 4.3.3(26)); a named
+   --  aggregate whose choices are static, from the least to the greatest
+   --  (RM 4.3.3(27)); a qualified expression or a conversion to an
+   --  unconstrained subtype, of one of those (RM 4.6(38)); a call, its
+   --  bounds functions of its value (Value_Bound_Term), of which the
+   --  postcondition of the function is assumed (Assume_Result_Contract).
+   --  Both empty, Context untouched, otherwise.
+   procedure Value_Bound_Terms
+     (Value   : Libadalang.Analysis.Expr'Class;
+      Context : in out Translation_Context;
+      First   : out Unbounded_String;
+      Last    : out Unbounded_String)  --  adalang-analyzer: ignore Swappable_Parameters
+   is
+      V     : Libadalang.Analysis.Expr := Value.As_Expr;
+      Trial : Translation_Context := Context;
+      F, L  : Unbounded_String;
+
+      function Unconstrained_Array
+        (Typ : Libadalang.Analysis.Base_Type_Decl) return Boolean is
+      begin
+         return not Libadalang.Analysis.Is_Null (Typ)
+           and then Typ.P_Is_Array_Type
+           and then not Typ.P_Is_Access_Type
+           and then not Typ.P_Is_Definite_Subtype (V)
+           and then Libadalang.Analysis.Is_Null (Typ.P_Index_Type (1));
+      exception
+         when others =>
+            return False;
+      end Unconstrained_Array;
+
+      --  The first value of the index subtype of the type of V.
+      function Index_First return Unbounded_String is
+         Typ   : constant Libadalang.Analysis.Base_Type_Decl :=
+           V.P_Expression_Type;
+         Index : Libadalang.Analysis.Base_Type_Decl;
+         Within : Domain.Abstract_Range;
+      begin
+         if Libadalang.Analysis.Is_Null (Typ) or else not Typ.P_Is_Array_Type
+         then
+            return Null_Unbounded_String;
+         end if;
+         Index := Typ.P_Index_Type (0);
+         if Libadalang.Analysis.Is_Null (Index) or else not Index.P_Is_Int_Type
+         then
+            return Null_Unbounded_String;
+         end if;
+         Within := Eval.Type_Range (Index, Domain.Empty_Flow_State);
+         return (if Within.Has_Low
+                 then To_Unbounded_String (SMT_Integer (Within.Low))
+                 else Null_Unbounded_String);
+      exception
+         when others =>
+            return Null_Unbounded_String;
+      end Index_First;
+
+      --  Low + Count - 1, Low a numeral.
+      function Upper (Low : Unbounded_String; Count : Natural)
+        return Unbounded_String is
+        (To_Unbounded_String
+           (SMT_Integer
+              (Long_Long_Integer'Value (To_String (Low)) +
+               Long_Long_Integer (Count) - 1)));
+
+      function Static (E : Libadalang.Analysis.Expr) return Domain.Abstract_Int
+      is
+      begin
+         if E.P_Is_Static_Expr then
+            return Eval.Integer_Value (E, Domain.Empty_Flow_State);
+         end if;
+         return (Known => False, others => <>);
+      exception
+         when others =>
+            return (Known => False, others => <>);
+      end Static;
+   begin
+      First := Null_Unbounded_String;
+      Last := Null_Unbounded_String;
+      while V.Kind = Libadalang.Common.Ada_Paren_Expr loop
+         V := V.As_Paren_Expr.F_Expr;
+      end loop;
+
+      case V.Kind is
+         when Libadalang.Common.Ada_Qual_Expr =>
+            if Unconstrained_Array
+                 (V.As_Qual_Expr.F_Prefix.P_Referenced_Decl.As_Base_Type_Decl)
+            then
+               Value_Bound_Terms (V.As_Qual_Expr.F_Suffix, Context, First, Last);
+            end if;
+            return;
+
+         when Libadalang.Common.Ada_String_Literal =>
+            declare
+               Text  : constant String :=
+                 Adalang_Analyzer.Ada_Text.Node_Text (V);
+               Count : Natural := 0;
+               Index : Positive := Text'First + 1;
+            begin
+               while Index < Text'Last loop
+                  Count := Count + 1;
+                  Index := Index +
+                    (if Text (Index) = '"' then 2 else 1);
+               end loop;
+               F := Index_First;
+               if Length (F) > 0 then
+                  L := Upper (F, Count);
+               end if;
+            end;
+
+         when Libadalang.Common.Ada_Aggregate =>
+            declare
+               Assocs : constant Libadalang.Analysis.Assoc_List :=
+                 V.As_Aggregate.F_Assocs;
+               Count  : Natural := 0;
+               Named  : Natural := 0;
+               Low, High : Long_Long_Integer := 0;
+               Bad    : Boolean := False;
+
+               procedure Cover (Value : Long_Long_Integer) is
+               begin
+                  if Named = 0 then
+                     Low := Value;
+                     High := Value;
+                  else
+                     Low := Long_Long_Integer'Min (Low, Value);
+                     High := Long_Long_Integer'Max (High, Value);
+                  end if;
+                  Named := Named + 1;
+               end Cover;
+            begin
+               if Libadalang.Analysis.Is_Null (Assocs)
+                 or else not Libadalang.Analysis.Is_Null
+                               (V.As_Aggregate.F_Ancestor_Expr)
+               then
+                  return;
+               end if;
+               for Item of Assocs loop
+                  if Item.Kind /= Libadalang.Common.Ada_Aggregate_Assoc then
+                     Bad := True;
+                  elsif Item.As_Aggregate_Assoc.F_Designators.Children_Count = 0
+                  then
+                     Count := Count + 1;
+                  else
+                     for Choice of Item.As_Aggregate_Assoc.F_Designators loop
+                        if Choice.Kind = Libadalang.Common.Ada_Bin_Op
+                          and then Choice.As_Bin_Op.F_Op.Kind =
+                            Libadalang.Common.Ada_Op_Double_Dot
+                        then
+                           declare
+                              A : constant Domain.Abstract_Int :=
+                                Static (Choice.As_Bin_Op.F_Left);
+                              B : constant Domain.Abstract_Int :=
+                                Static (Choice.As_Bin_Op.F_Right);
+                           begin
+                              if not A.Known or else not B.Known
+                                or else A.Value > B.Value
+                              then
+                                 Bad := True;
+                              else
+                                 Cover (A.Value);
+                                 Cover (B.Value);
+                              end if;
+                           end;
+                        elsif Choice.Kind in Libadalang.Common.Ada_Expr then
+                           declare
+                              A : constant Domain.Abstract_Int :=
+                                Static (Choice.As_Expr);
+                           begin
+                              if A.Known then
+                                 Cover (A.Value);
+                              else
+                                 Bad := True;
+                              end if;
+                           end;
+                        else
+                           Bad := True;
+                        end if;
+                     end loop;
+                  end if;
+               end loop;
+               if Bad or else (Count > 0) = (Named > 0) then
+                  return;
+               elsif Count > 0 then
+                  F := Index_First;
+                  if Length (F) > 0 then
+                     L := Upper (F, Count);
+                  end if;
+               else
+                  F := To_Unbounded_String (SMT_Integer (Low));
+                  L := To_Unbounded_String (SMT_Integer (High));
+               end if;
+            end;
+
+         when Libadalang.Common.Ada_Call_Expr =>
+            declare
+               Call : constant Libadalang.Analysis.Call_Expr := V.As_Call_Expr;
+            begin
+               case Call.P_Kind is
+                  when Libadalang.Common.Array_Slice =>
+                     declare
+                        Bounds : constant Libadalang.Analysis.Ada_Node :=
+                          Call.F_Suffix.As_Ada_Node;
+                     begin
+                        if Bounds.Kind = Libadalang.Common.Ada_Bin_Op
+                          and then Bounds.As_Bin_Op.F_Op.Kind =
+                            Libadalang.Common.Ada_Op_Double_Dot
+                        then
+                           F := Integer_Term (Bounds.As_Bin_Op.F_Left, Trial);
+                           if Trial.Supported then
+                              L := Integer_Term
+                                (Bounds.As_Bin_Op.F_Right, Trial);
+                           end if;
+                        elsif Bounds.Kind = Libadalang.Common.Ada_Attribute_Ref
+                          and then Bounds.As_Attribute_Ref.F_Args
+                                     .Children_Count = 0
+                          and then Adalang_Analyzer.Text_Utils
+                            .Normalize_Rule_Name
+                              (Adalang_Analyzer.Ada_Text.Node_Text
+                                 (Bounds.As_Attribute_Ref.F_Attribute)) =
+                            "range"
+                        then
+                           F := Array_Attribute_Term
+                             (Bounds.As_Attribute_Ref.F_Prefix, "first",
+                              Bounds, Trial);
+                           if Trial.Supported then
+                              L := Array_Attribute_Term
+                                (Bounds.As_Attribute_Ref.F_Prefix, "last",
+                                 Bounds, Trial);
+                           end if;
+                        end if;
+                     end;
+
+                  when Libadalang.Common.Type_Conversion =>
+                     if Unconstrained_Array
+                          (Call.F_Name.P_Referenced_Decl.As_Base_Type_Decl)
+                       and then Call.F_Suffix.Kind =
+                         Libadalang.Common.Ada_Assoc_List
+                       and then Call.F_Suffix.Children_Count = 1
+                     then
+                        Value_Bound_Terms
+                          (Call.F_Suffix.Child (1).As_Param_Assoc.F_R_Expr,
+                           Context, First, Last);
+                     end if;
+                     return;
+
+                  when Libadalang.Common.Call =>
+                     declare
+                        Typ   : constant Libadalang.Analysis.Base_Type_Decl :=
+                          V.P_Expression_Type;
+                        Token : Unbounded_String;
+                     begin
+                        if Libadalang.Analysis.Is_Null (Typ)
+                          or else not Typ.P_Is_Array_Type
+                          or else Typ.P_Is_Access_Type
+                          or else not Libadalang.Analysis.Is_Null
+                                        (Typ.P_Index_Type (1))
+                        then
+                           return;
+                        end if;
+                        Token := Opaque_Term (V, Trial);
+                        if not Trial.Supported or else Length (Token) = 0 then
+                           return;
+                        end if;
+                        F := Value_Bound_Term (Typ, Token, "vf");
+                        L := Value_Bound_Term (Typ, Token, "vl");
+                        if Length (F) = 0 or else Length (L) = 0 then
+                           return;
+                        end if;
+                        Assume_Result_Contract
+                          (Call, Token, Trial, First_Term => F,
+                           Last_Term => L);
+                     end;
+
+                  when others =>
+                     return;
+               end case;
+            end;
+
+         when Libadalang.Common.Ada_Identifier
+            | Libadalang.Common.Ada_Dotted_Name
+            | Libadalang.Common.Ada_Explicit_Deref
+            | Libadalang.Common.Ada_Attribute_Ref =>
+            if V.As_Name.P_Is_Call then
+               return;
+            end if;
+            F := Array_Attribute_Term (V.As_Name, "first", V, Trial);
+            if Trial.Supported and then Length (F) > 0 then
+               L := Array_Attribute_Term (V.As_Name, "last", V, Trial);
+            end if;
+
+         when others =>
+            return;
+      end case;
+
+      if Trial.Supported and then Length (F) > 0 and then Length (L) > 0 then
+         Context := Trial;
+         First := F;
+         Last := L;
+      end if;
+   exception
+      when others =>
+         First := Null_Unbounded_String;
+         Last := Null_Unbounded_String;
+   end Value_Bound_Terms;
+
    function Assign_Result
      (State    : Symbolic_State;
       Function_Key : Libadalang.Analysis.Ada_Node;
@@ -7692,7 +8277,62 @@ package body Adalang_Analyzer.VC_Prover is
          Priming_Old => False, Expanded => 0);
       Sort_Info : constant Sort_Resolution := Expression_Sort (Value);
       Term      : Unbounded_String;
+
+      --  True where the result subtype of the function is an unconstrained
+      --  array subtype of one integer index: the bounds of the result are
+      --  those of the value returned, which does not slide.
+      function Unconstrained_Array_Result return Boolean is
+         Decl : constant Libadalang.Analysis.Basic_Decl :=
+           Function_Key.As_Defining_Name.P_Basic_Decl;
+         Spec : constant Libadalang.Analysis.Base_Subp_Spec :=
+           Decl.P_Subp_Spec_Or_Null;
+         Typ  : Libadalang.Analysis.Base_Type_Decl;
+      begin
+         if Libadalang.Analysis.Is_Null (Spec)
+           or else Libadalang.Analysis.Is_Null (Spec.P_Returns)
+         then
+            return False;
+         end if;
+         Typ := Spec.P_Returns.P_Designated_Type_Decl;
+         return not Libadalang.Analysis.Is_Null (Typ)
+           and then Typ.P_Is_Array_Type
+           and then not Typ.P_Is_Access_Type
+           and then not Typ.P_Is_Definite_Subtype (Function_Key)
+           and then not Libadalang.Analysis.Is_Null (Typ.P_Index_Type (0))
+           and then Typ.P_Index_Type (0).P_Is_Int_Type
+           and then Libadalang.Analysis.Is_Null (Typ.P_Index_Type (1));
+      exception
+         when others =>
+            return False;
+      end Unconstrained_Array_Result;
    begin
+      --  An array result: the bounds of the value returned are bound under
+      --  the function's key (Result_Bound_Key), where F'Result'First and
+      --  'Last are read (Array_Attribute_Term); nothing where that value has
+      --  no bounds here.
+      if not Libadalang.Analysis.Is_Null (Function_Key)
+        and then not Libadalang.Analysis.Is_Null (Value)
+        and then State.Supported
+        and then Unconstrained_Array_Result
+      then
+         declare
+            First, Last : Unbounded_String;
+         begin
+            Value_Bound_Terms (Value, Context, First, Last);
+            if Length (First) = 0 or else Length (Last) = 0 then
+               return State;
+            end if;
+            Set_Binding
+              (Context.Symbols,
+               (Key  => Result_Bound_Key (Function_Key, Result_First_Path),
+                Sort => Integer_Sort, Term => First));
+            Set_Binding
+              (Context.Symbols,
+               (Key  => Result_Bound_Key (Function_Key, Result_Last_Path),
+                Sort => Integer_Sort, Term => Last));
+            return Context.Symbols;
+         end;
+      end if;
       if Libadalang.Analysis.Is_Null (Function_Key)
         or else Libadalang.Analysis.Is_Null (Value)
         or else not State.Supported
@@ -10572,6 +11212,22 @@ package body Adalang_Analyzer.VC_Prover is
             then
                --  An image starts at 1 (RM 3.5).
                Say ("first", "=", To_Unbounded_String ("1"));
+            elsif Value.Kind = Libadalang.Common.Ada_Call_Expr
+              and then Value.As_Call_Expr.P_Kind = Libadalang.Common.Call
+            then
+               --  A call: the bounds of its value, of which the
+               --  postcondition of its function is assumed.
+               declare
+                  Trial       : Translation_Context := Context;
+                  First, Last : Unbounded_String;
+               begin
+                  Value_Bound_Terms (Value, Trial, First, Last);
+                  if Length (First) > 0 and then Length (Last) > 0 then
+                     Context := Trial;
+                     Say ("first", "=", First);
+                     Say ("last", "=", Last);
+                  end if;
+               end;
             end if;
          end;
          --  A call whose result subtype states its bounds in a predicate

@@ -218,6 +218,8 @@ deref_bounds=$(mktemp "${TMPDIR:-/tmp}/adalang-verify-deref-bounds.XXXXXX")
 deref_bounds_broken=$(mktemp "${TMPDIR:-/tmp}/adalang-verify-deref-bounds-broken.XXXXXX")
 declared_bounds=$(mktemp "${TMPDIR:-/tmp}/adalang-verify-declared-bounds.XXXXXX")
 declared_bounds_broken=$(mktemp "${TMPDIR:-/tmp}/adalang-verify-declared-bounds-broken.XXXXXX")
+result_bounds=$(mktemp "${TMPDIR:-/tmp}/adalang-verify-result-bounds.XXXXXX")
+result_bounds_broken=$(mktemp "${TMPDIR:-/tmp}/adalang-verify-result-bounds-broken.XXXXXX")
 formal_contracts=$(mktemp "${TMPDIR:-/tmp}/adalang-formal-contracts.XXXXXX")
 formal_contracts_broken=$(mktemp "${TMPDIR:-/tmp}/adalang-formal-contracts-broken.XXXXXX")
 termination_iteration=$(mktemp "${TMPDIR:-/tmp}/adalang-termination-iteration.XXXXXX")
@@ -251,7 +253,7 @@ pre_globals=$(mktemp "${TMPDIR:-/tmp}/adalang-verify-pre-globals.XXXXXX")
 own_name_qualifier=$(mktemp "${TMPDIR:-/tmp}/adalang-own-name-qualifier.XXXXXX")
 cross_project=$(mktemp "${TMPDIR:-/tmp}/adalang-cross-project.XXXXXX")
 cross_project_stderr=$(mktemp "${TMPDIR:-/tmp}/adalang-cross-project-stderr.XXXXXX")
-trap 'rm -f "$clean" "$loop" "$unsupported" "$call" "$many" "$initialization" "$initialization_defaults" "$initialization_rename" "$exception_model" "$vc_clean" "$vc_error" "$vc_unsupported" "$vc_unavailable" "$vc_guarded" "$vc_contracts" "$vc_division" "$vc_division_refuted" "$vc_division_zero_possible" "$vc_call_inlined" "$vc_unsupported_provenance" "$vc_contract_loop_provenance" "$vc_runtime_solver" "$vc_call_statement_body" "$vc_conversion" "$vc_conversion_modular" "$vc_quantified" "$vc_quantified_outside" "$vc_enum_assignment" "$vc_enum_error" "$vc_unsupported_sort" "$vc_derived_overflow_base" "$symbolic_assignment" "$symbolic_branch" "$symbolic_join" "$symbolic_call" "$symbolic_prepost" "$symbolic_loop" "$loop_vc_relational" "$loop_vc_broken" "$loop_branch_clean" "$loop_branch_broken" "$loop_branch_elsif_clean" "$loop_branch_elsif_broken" "$loop_branch_nested_if" "$loop_branch_elsif_nested_if" "$loop_branch_sequential_clean" "$loop_branch_sequential_broken" "$loop_branch_third_conditional" "$loop_branch_case_clean" "$loop_branch_case_broken" "$loop_branch_case_multi_choice" "$loop_branch_case_no_others" "$loop_branch_case_nested_if" "$loop_branch_ite_precision" "$loop_branch_ite_unsafe" "$loop_branch_ite_cond_unsupported" "$loop_branch_ite_cond_unsupported_precision" "$loop_branch_ite_cond_unsupported_unsafe" "$loop_invariant_independent_failure" "$loop_array_write" "$loop_record_write" "$loop_length_symbolic" "$length_attribute_unsound" "$loop_variant_dynamic_bound" "$loop_variant_increases" "$loop_variant_succ" "$loop_variant_wrong" "$loop_variant_unsupported" "$loop_variant_leading_order" "$slice_index_conservative" "$assert_false_guarded" "$out_forwarding" "$interprocedural_effects" "$interprocedural_ordinary" "$loop_stale_init" "$loop_stale_range" "$loop_stale_range_obligation" "$loop_stale_index" "$loop_stale_division" "$loop_stale_overflow" "$loop_stale_assert" "$loop_stale_precondition" "$global_aspect_clean" "$global_aspect_guard" "$initialization_pragma_unreferenced" "$own_name_qualifier" "$aborted_fixpoint" "$fp086" "$fp087" "$fp088" "$fp089" "$membership" "$own_range" "$fp090" "$fp091" "$fp092" "$fp093" "$fp094" "$converged" "$completion" "$spark_project" "$spark_bare" "$fp097" "$fp098" "$fp099" "$fp100" "$symbolic_bounds" "$symbolic_dimensions" "$fp101" "$initializer_bounds" "$pre_globals" "$deferred" "$termination" "$termination_iteration" "$flow_contracts" "$expression_functions" "$function_terms" "$call_frame" "$fp110" "$call_postcondition" "$fp112" "$fp113" "$quantified_invariant" "$named_values" "$forward_goto" "$named_loops" "$type_size" "$provisional_error" "$fp115" "$fp116" "$length_conversion" "$length_limits" "$length_check" "$length_check_state" "$standing_values" "$fp117" "$fp118" "$call_actuals" "$array_bounds" "$expression_forms" "$object_parts" "$fp119" "$fp120" "$record_actuals" "$condition_parts" "$predicates" "$fp121" "$access_values" "$fp122" "$generic_instances" "$quantified_values" "$fp124" "$fp125" "$part_frames" "$unknown_effects" "$flow_dependencies" "$unchecked_conversion" "$predicate_checks" "$old_values" "$fp129" "$loop_parameter" "$fp130" "$loop_summary" "$loop_entry_widening" "$declared_bound_division" "$subtype_clamp" "$loop_standing_facts" "$element_writes" "$static_constants" "$static_constants_external" "$instance_passes" "$dereferences" "$dereferences_ada" "$translation_pieces" "$fp131" "$outside_objects" "$formal_contracts" "$fp137" "$operator_calls" "$renamed_contracts" "$element_ranges" "$body_invariants" "$formal_contracts_broken" "$array_contents" "$fp138" "$fp139" "$array_stores" "$array_loops" "$array_records" "$array_values" "$loop_entry_records" "$relaxed_initialization" "$fp141" "$relaxed_elements" "$access_contexts" "$discriminants" "$resource_leaks" "$contract_checks" "$imported_generics" "$loop_frame" "$loop_frame_broken" "$fp143" "$contract_reach" "$contract_reach_broken" "$parameter_aliasing" "$parameter_aliasing_broken" "$loop_predicates" "$loop_predicates_broken" "$composite_membership" "$composite_membership_broken" "$abstract_operator" "$join_predicates" "$join_predicates_broken" "$guaranteed_operands" "$guaranteed_operands_broken" "$literal_bounds" "$literal_bounds_broken" "$state_constituents" "$own_state" "$fp147" "$fp145" "$fp150" "$target_name" "$renaming_reads" "$fp164" "$fp168" "$fp165" "$fp168_unknown" "$fp176" "$fp178" "$fp199" "$fp199_stderr" "$fp200" "$fp200_stderr" "$gnat_base_range" "$loop_walk" "$loop_walk_broken" "$case_choices" "$case_choices_broken" "$result_contracts" "$result_contracts_broken" "$deref_bounds" "$deref_bounds_broken" "$declared_bounds" "$declared_bounds_broken"' EXIT HUP INT TERM
+trap 'rm -f "$clean" "$loop" "$unsupported" "$call" "$many" "$initialization" "$initialization_defaults" "$initialization_rename" "$exception_model" "$vc_clean" "$vc_error" "$vc_unsupported" "$vc_unavailable" "$vc_guarded" "$vc_contracts" "$vc_division" "$vc_division_refuted" "$vc_division_zero_possible" "$vc_call_inlined" "$vc_unsupported_provenance" "$vc_contract_loop_provenance" "$vc_runtime_solver" "$vc_call_statement_body" "$vc_conversion" "$vc_conversion_modular" "$vc_quantified" "$vc_quantified_outside" "$vc_enum_assignment" "$vc_enum_error" "$vc_unsupported_sort" "$vc_derived_overflow_base" "$symbolic_assignment" "$symbolic_branch" "$symbolic_join" "$symbolic_call" "$symbolic_prepost" "$symbolic_loop" "$loop_vc_relational" "$loop_vc_broken" "$loop_branch_clean" "$loop_branch_broken" "$loop_branch_elsif_clean" "$loop_branch_elsif_broken" "$loop_branch_nested_if" "$loop_branch_elsif_nested_if" "$loop_branch_sequential_clean" "$loop_branch_sequential_broken" "$loop_branch_third_conditional" "$loop_branch_case_clean" "$loop_branch_case_broken" "$loop_branch_case_multi_choice" "$loop_branch_case_no_others" "$loop_branch_case_nested_if" "$loop_branch_ite_precision" "$loop_branch_ite_unsafe" "$loop_branch_ite_cond_unsupported" "$loop_branch_ite_cond_unsupported_precision" "$loop_branch_ite_cond_unsupported_unsafe" "$loop_invariant_independent_failure" "$loop_array_write" "$loop_record_write" "$loop_length_symbolic" "$length_attribute_unsound" "$loop_variant_dynamic_bound" "$loop_variant_increases" "$loop_variant_succ" "$loop_variant_wrong" "$loop_variant_unsupported" "$loop_variant_leading_order" "$slice_index_conservative" "$assert_false_guarded" "$out_forwarding" "$interprocedural_effects" "$interprocedural_ordinary" "$loop_stale_init" "$loop_stale_range" "$loop_stale_range_obligation" "$loop_stale_index" "$loop_stale_division" "$loop_stale_overflow" "$loop_stale_assert" "$loop_stale_precondition" "$global_aspect_clean" "$global_aspect_guard" "$initialization_pragma_unreferenced" "$own_name_qualifier" "$aborted_fixpoint" "$fp086" "$fp087" "$fp088" "$fp089" "$membership" "$own_range" "$fp090" "$fp091" "$fp092" "$fp093" "$fp094" "$converged" "$completion" "$spark_project" "$spark_bare" "$fp097" "$fp098" "$fp099" "$fp100" "$symbolic_bounds" "$symbolic_dimensions" "$fp101" "$initializer_bounds" "$pre_globals" "$deferred" "$termination" "$termination_iteration" "$flow_contracts" "$expression_functions" "$function_terms" "$call_frame" "$fp110" "$call_postcondition" "$fp112" "$fp113" "$quantified_invariant" "$named_values" "$forward_goto" "$named_loops" "$type_size" "$provisional_error" "$fp115" "$fp116" "$length_conversion" "$length_limits" "$length_check" "$length_check_state" "$standing_values" "$fp117" "$fp118" "$call_actuals" "$array_bounds" "$expression_forms" "$object_parts" "$fp119" "$fp120" "$record_actuals" "$condition_parts" "$predicates" "$fp121" "$access_values" "$fp122" "$generic_instances" "$quantified_values" "$fp124" "$fp125" "$part_frames" "$unknown_effects" "$flow_dependencies" "$unchecked_conversion" "$predicate_checks" "$old_values" "$fp129" "$loop_parameter" "$fp130" "$loop_summary" "$loop_entry_widening" "$declared_bound_division" "$subtype_clamp" "$loop_standing_facts" "$element_writes" "$static_constants" "$static_constants_external" "$instance_passes" "$dereferences" "$dereferences_ada" "$translation_pieces" "$fp131" "$outside_objects" "$formal_contracts" "$fp137" "$operator_calls" "$renamed_contracts" "$element_ranges" "$body_invariants" "$formal_contracts_broken" "$array_contents" "$fp138" "$fp139" "$array_stores" "$array_loops" "$array_records" "$array_values" "$loop_entry_records" "$relaxed_initialization" "$fp141" "$relaxed_elements" "$access_contexts" "$discriminants" "$resource_leaks" "$contract_checks" "$imported_generics" "$loop_frame" "$loop_frame_broken" "$fp143" "$contract_reach" "$contract_reach_broken" "$parameter_aliasing" "$parameter_aliasing_broken" "$loop_predicates" "$loop_predicates_broken" "$composite_membership" "$composite_membership_broken" "$abstract_operator" "$join_predicates" "$join_predicates_broken" "$guaranteed_operands" "$guaranteed_operands_broken" "$literal_bounds" "$literal_bounds_broken" "$state_constituents" "$own_state" "$fp147" "$fp145" "$fp150" "$target_name" "$renaming_reads" "$fp164" "$fp168" "$fp165" "$fp168_unknown" "$fp176" "$fp178" "$fp199" "$fp199_stderr" "$fp200" "$fp200_stderr" "$gnat_base_range" "$loop_walk" "$loop_walk_broken" "$case_choices" "$case_choices_broken" "$result_contracts" "$result_contracts_broken" "$deref_bounds" "$deref_bounds_broken" "$declared_bounds" "$declared_bounds_broken" "$result_bounds" "$result_bounds_broken"' EXIT HUP INT TERM
 
 run_json()
 {
@@ -4282,6 +4284,71 @@ for operation in 'R' 'T'; do
 done
 must_not_prove "$declared_bounds_broken" assertion "S'First = 2" \
   'declared bounds: mutation'
+
+#  The bounds of F'Result are those of the value each return gives: a
+#  local array, a slice, a parameter, string literals, a slice of X.all,
+#  aggregates, a qualified expression, a call, whose function's
+#  postcondition gives them, and a call's are those where its value is
+#  kept. X'Old has the bounds of X. A component whose index constraint is
+#  a discriminant has the bounds that discriminant of its record gives.
+#  GNATprove 16.1.0 proves each check of verification_result_bounds and
+#  refuses each claim of verification_mutation_result_bounds: a first
+#  bound a slice does not give, returns that disagree, bounds that would
+#  move, a bound the function called does not state, a component that may
+#  be empty, a mutable record whose discriminant changes, the component of
+#  another record, and a slice past the discriminant.
+run_json_pair "$result_bounds" tests/verification_result_bounds
+for operation in "Same'Result'First = B'First and Same'Result'Length = B'Length" \
+  "Word'Result'First = 1" "Window'Result'Length = Integer (L - F) + 1" \
+  "Triple'Result'First = 0 and Triple'Result'Length = 3" \
+  "Pair'Result'First = 5 and Pair'Result'Last = 6" \
+  "Qualified'Result'Last = B'Last" \
+  "B'First = B'Old'First and B'Last = B'Old'Last" \
+  "Again'Result'Length = Integer (N)"
+do
+   must_prove "$result_bounds" postcondition "$operation" external-prover \
+     'result bounds'
+done
+if [ "$(grep -F '"kind": "postcondition"' "$result_bounds" |
+  grep -F '"status": "proved-safe"' | grep -cF '"method": "external-prover"')" \
+  -ne 10 ]
+then
+   echo "result bounds: a postcondition is not proved" >&2
+   exit 1
+fi
+for operation in "X'Length = Integer (N)" "X'First = 0"; do
+   must_prove "$result_bounds" assertion "$operation" external-prover \
+     'result bounds: a call kept in an object'
+done
+for operation in '1' 'N + 1'; do
+   must_prove "$result_bounds" index-check "$operation" external-prover \
+     'result bounds: a component'
+done
+must_prove "$result_bounds" range-check 'T.Data' external-prover \
+  'result bounds: a slice of a component'
+must_prove "$result_bounds" range-check "O.Value'Length" external-prover \
+  'result bounds: the length of a component'
+if grep -F '"status": "unproved"' "$result_bounds" >/dev/null ||
+  grep -F '"status": "definite-error"' "$result_bounds" >/dev/null
+then
+   echo "result bounds: an obligation GNATprove proves is not proved" >&2
+   exit 1
+fi
+run_json_pair "$result_bounds_broken" tests/verification_mutation_result_bounds
+for operation in "Low'Result'First = 0" "Mixed'Result'First = 1" \
+  "B'Last = B'Old'Last + 1"
+do
+   must_not_prove "$result_bounds_broken" postcondition "$operation" \
+     'result bounds: mutation'
+done
+must_not_prove "$result_bounds_broken" assertion "X'First = 1" \
+  'result bounds: mutation'
+for operation in '1' '5' '2'; do
+   must_not_prove "$result_bounds_broken" index-check "$operation" \
+     'result bounds: mutation'
+done
+must_not_prove "$result_bounds_broken" range-check 'T.Data' \
+  'result bounds: mutation'
 
 #  The predicate of an object holds where the ways of an if statement meet,
 #  a call in one branch having changed a part of it.

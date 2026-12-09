@@ -224,7 +224,11 @@ an array object or of what an access value designates, 1 as the first
 bound of an image, and what the predicate of the result subtype of a
 function it is a call of, an expression function too, says of the bounds
 or the length of the current instance against a static value (`StringF1'First = 1`,
-`StringF1L12'Last <= 12`), where the callee is SPARK code. Nothing is
+`StringF1L12'Last <= 12`), where the callee is SPARK code, and what the
+postcondition of that function says of `F'Result'First` and
+`F'Result'Length` where its precondition holds
+(`X : constant Bytes := Declared (N)` has the length `N` where
+`Declared'Result'Length = Integer (N)`). Nothing is
 tied for an array one of whose bounds is a product of two values neither
 of which is static, nor a division by such a value
 (`CV_N : Byte_Array (1 .. CV_Size_Bytes * N)`): in the context of every
@@ -237,7 +241,14 @@ The array an access value designates, `X.all`, has the bounds and the
 length `X'First`, `X'Last` and `X'Length` give (see
 [Dereferences](#dereferences)): `Ctx.Buffer.all (Ctx.First .. Ctx.Last)`
 is within the buffer where a precondition places `Ctx.First` and
-`Ctx.Last` between `Ctx.Buffer'First` and `Ctx.Buffer'Last`.
+`Ctx.Last` between `Ctx.Buffer'First` and `Ctx.Buffer'Last`. A component
+`R.C` declared with an index constraint `L .. H` of one range, each bound
+static or a discriminant of the record, has the bounds that constraint
+gives, the discriminant read as that of `R`: `T.Data (1)` of
+`Data : String (1 .. Len)` is within bounds where `T.Len > 0`. And `X'Old`
+and `X'Loop_Entry`, `X` an array object or a parameter, have the bounds of
+`X`, which do not change while `X` exists (not so of a component or of
+what an access value designates).
 
 **The bounds of a target slice.** A slice that is the target of an
 assignment, `A (L .. H) := ...`, has an index check at `L` and one at `H`,
@@ -663,7 +674,16 @@ is the value `X` had on entry, once the precondition holds (see "`'Old`
 and `'Loop_Entry`"). `F'Result`, of a scalar result, is the value each
 return statement gives, or the expression of an expression function; where
 the returns give values the join at the exit does not keep apart, it is a
-value of the result's sort of which nothing is known.
+value of the result's sort of which nothing is known. Where the result
+subtype is an unconstrained array subtype of one integer index,
+`F'Result'First`, `F'Result'Last` and `F'Result'Length` are the bounds of
+what each return statement gives, where it has terms for them: an array
+object or a slice, a dereference, a string literal or a positional
+aggregate (whose first bound is that of the index subtype), a named
+aggregate of static choices, a conversion or a qualified expression of
+one of those, or a call of a function whose postcondition says what the
+bounds of its result are. Returns that give bounds the join does not keep
+apart leave the postcondition unproved.
 
 The checks inside the precondition and the postcondition of a verified
 subprogram are obligations too. The precondition is evaluated on entry,

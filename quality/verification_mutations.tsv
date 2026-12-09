@@ -652,6 +652,14 @@ declared-bounds-image-start	tests/verification_mutation_declared_bounds.adb	asse
 declared-bounds-short-target	tests/verification_mutation_declared_bounds.adb	range-check	R	unproved	the predicate of Short_Image allows 12 characters, R has 10.
 declared-bounds-short-expression	tests/verification_mutation_declared_bounds.adb	range-check	T	unproved	Image_Of is an expression function whose result subtype allows 12 characters, T has 10.
 declared-bounds-in-loop	tests/verification_mutation_declared_bounds.adb	index-check	N + J	unproved	B is elaborated again in each iteration, 0 .. N + J - 1: N + J is past it in every one.
+result-bounds-low	tests/verification_mutation_result_bounds.adb	postcondition	Low'Result'First = 0	unproved	the slice B (F .. L) starts at F, which need not be 0.
+result-bounds-mixed	tests/verification_mutation_result_bounds.adb	postcondition	Mixed'Result'First = 1	unproved	one return gives Z, whose first bound is 0.
+result-bounds-moved	tests/verification_mutation_result_bounds.adb	postcondition	B'Last = B'Old'Last + 1	unproved	the bounds of B do not change: B'Last is B'Old'Last.
+result-bounds-unstated	tests/verification_mutation_result_bounds.adb	assertion	X'First = 1	unproved	the postcondition of Counted states the length of its result, not its first bound.
+result-bounds-empty	tests/verification_mutation_result_bounds.adb	index-check	1	unproved	T.Data is 1 .. T.Len, and T.Len may be 0.
+result-bounds-mutable	tests/verification_mutation_result_bounds.adb	index-check	5	unproved	M.Data was 1 .. 5, but M's discriminant is now 2.
+result-bounds-other	tests/verification_mutation_result_bounds.adb	index-check	2	unproved	the precondition gives A.Len, the index is of B.Data.
+result-bounds-long	tests/verification_mutation_result_bounds.adb	range-check	T.Data	unproved	L may be T.Len + 1, past the last bound of T.Data.
 contract-reach-generic-range	tests/verification_mutation_contract_reach.adb	precondition	Half (X)	unproved	the precondition of Generic_Any gives X in 0 .. 100, not that X is even.
 contract-reach-loose-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.L.High - H.L.Low	unproved	the predicate of Loose_Pair allows Low = High: the difference may be 0.
 contract-reach-no-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.P.High - H.P.Low	unproved	Plain_Pair has no predicate: High may be below Low.

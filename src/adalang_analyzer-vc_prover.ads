@@ -95,7 +95,10 @@ package Adalang_Analyzer.VC_Prover is
       return Symbolic_State;
    --  State after a return of Value from the function whose Result_Key is
    --  Function_Key: the result has the term of Value. Where Value has none,
-   --  State, in which nothing is said of the result.
+   --  State, in which nothing is said of the result. Where the result
+   --  subtype is an unconstrained array subtype of one integer index, the
+   --  bounds of the result, F'Result'First and F'Result'Last, are those of
+   --  Value, where it has terms for them.
 
    function Assume
      (State     : Symbolic_State;
@@ -920,7 +923,8 @@ package Adalang_Analyzer.VC_Prover is
    --  Flow and State: those of its index constraint, L .. H or X'Range; or,
    --  for an object of an unconstrained subtype, those of its initial
    --  value: a slice, an array object or what an access value designates,
-   --  an image (first bound 1); and what Predicates, those of the result
+   --  an image (first bound 1), a call (the bounds of its value, of which
+   --  the postcondition of the function is assumed); and what Predicates, those of the result
    --  subtype of a function its initial value is a call of, which the
    --  caller has found to hold of the result, compare its bounds or its
    --  length with a static value. Nothing where Decl may be elaborated

@@ -7,6 +7,30 @@ and versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Under `--verify`, the bounds of an array result and of an array
+  component are known. `F'Result'First`, `F'Result'Last` and
+  `F'Result'Length` of a function whose result subtype is an unconstrained
+  array subtype of one integer index are the bounds of what its return
+  statements give: an array object, a slice, a dereference, a string
+  literal or a positional aggregate (whose first bound is that of the
+  index subtype), a named aggregate of static choices, a conversion or a
+  qualified expression of one of those, or a call. A call of such a
+  function brings what its postcondition says of those bounds where its
+  precondition holds, at `return F (...)` and at the declaration of an
+  array it initializes (`X : constant Bytes := Declared (N)` has the
+  length `N` where `Declared'Result'Length = Integer (N)`). A component
+  declared with an index constraint of static bounds or discriminants of
+  its record has the bounds it gives (`T.Data (1)` of
+  `Data : String (1 .. Len)` is within bounds where `T.Len > 0`), and
+  `X'Old` and `X'Loop_Entry`, `X` an array object or a parameter, have the
+  bounds of `X`. Gap ledger 12,341 -> 12,374 of 15,043 (82.3%):
+  CoAP-SPARK 32, SPARKNaCl 1. On the ten corpora no finding changes, 67
+  more checks are proved under `--verify` (CoAP-SPARK 35, Project_Bias 17,
+  AWS 10, gnatcoll 4, SPARKNaCl 1) and none fewer; in the SPARK testsuite
+  four checks move from "AdaLang conservative" to "Both safe".
+
 ## [1.18.0] - 2026-12-07
 
 Rational Apex and ApexAda views: `--apex-view` analyzes the sources of a
