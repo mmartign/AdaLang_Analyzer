@@ -7,6 +7,32 @@ and versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-10
+
+Array bounds, and solvers that run: under `--verify` the bounds of the
+array a function returns, of an array component and of `X'Old` are
+known; the Z3 of the Linux archive starts on the C library the archive is
+for; and a solver that is not found or does not start is named in a
+warning instead of passing for one that does not know.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-10), no finding changes, and `--verify` proves 67 checks that
+1.18.0 left unproved and none fewer, so the gap ledger goes from 12,341
+to 12,374 of the 15,043 checks GNATprove proves (82.3%). Of the 67, 29
+come from the bounds of an array component (CoAP-SPARK 21, gnatcoll-core
+4, AWS 4), 20 from those of `X'Old` (Project_Bias 17, CoAP-SPARK 3) and
+18 from those of a function's array result (CoAP-SPARK 11, AWS 6,
+SPARKNaCl 1). No obligation is added or removed and none becomes a
+definite error. On the SPARK testsuite 23 checks are proved and none
+fewer, 18 of them from the bounds of `X'Old` and `X'Loop_Entry`; four are
+pairs GNATprove proves too ("Both safe" 332 -> 336), an assertion and an
+index check on `Branch.M_Nodes`, a component a discriminant constrains,
+in `O130-018__proof` and `O210-007__gnatprove_crash1`.
+With the Linux archive on Ubuntu 22.04 or Debian 12, where its Z3 did
+not start, `--verify` proves again what needs the solvers. A run makes
+two solver calls more than before, at its first query, which the
+report does not count.
+
 ### Changed
 
 - Under `--verify`, the bounds of an array result and of an array
