@@ -14219,15 +14219,27 @@ package body Adalang_Analyzer.VC_Prover is
    function Solver_Runs return Natural is (Runs);
    function Solver_Time_Stops return Natural is (Time_Stops);
 
+   --  The milliseconds a solver is given for the query that checks that it
+   --  answers at all (Check_Solvers), whatever the limit of the others: a
+   --  host slow to start a process does not make the check fail.
+   Check_Time_Limit : constant := 10_000;
+
+   --  The first line the last solver run printed.
+   Last_Output : Unbounded_String;
+
    --  With Constant_Arrays, the query has a constant array (the
    --  contents an aggregate with "others" gives), which CVC5 decides only
    --  with its arrays-exp option; no other query is given that option.
+   --  With Check, the run is the one that checks that the solver answers
+   --  at all: it is given Check_Time_Limit and no step limit, and the
+   --  statistics do not count it.
    procedure Run_Solver
      (Path            : String;
       Is_CVC5         : Boolean;
       Input_File      : String;
       Answer          : out Solver_Answer;
-      Constant_Arrays : Boolean := False)
+      Constant_Arrays : Boolean := False;
+      Check           : Boolean := False)  --  adalang-analyzer: ignore Swappable_Parameters
    is
       Output_FD   : GNAT.OS_Lib.File_Descriptor;
       Output_Name : GNAT.OS_Lib.String_Access;
@@ -14235,7 +14247,8 @@ package body Adalang_Analyzer.VC_Prover is
       Return_Code : Integer := 0;
       Args        : GNAT.OS_Lib.Argument_List (1 .. 5);
       Count       : Natural := 0;
-      Limit       : constant Long_Long_Integer := In_Force (Time_Limit);
+      Limit       : constant Long_Long_Integer :=
+        (if Check then Check_Time_Limit else In_Force (Time_Limit));
       Started     : Ada.Calendar.Time;
       Elapsed     : Duration;
 
@@ -14245,6 +14258,7 @@ package body Adalang_Analyzer.VC_Prover is
          Args (Count) := new String'(Argument);
       end Add;
    begin
+      Last_Output := Null_Unbounded_String;
       if Path = "" then
          Answer := Solver_Unavailable;
          return;
@@ -14262,7 +14276,7 @@ package body Adalang_Analyzer.VC_Prover is
       if Is_CVC5 then
          Add ("--lang=smt2");
          Add ("--tlimit=" & Image (Limit));
-         if Solver_Steps > 0 then
+         if Solver_Steps > 0 and then not Check then
             Add ("--rlimit-per=" &
                  Image (In_Force (Solver_Steps) * CVC5_Rlimit_Per_Step));
          end if;
@@ -14272,7 +14286,7 @@ package body Adalang_Analyzer.VC_Prover is
       else
          Add ("-smt2");
          Add ("-t:" & Image (Limit));
-         if Solver_Steps > 0 then
+         if Solver_Steps > 0 and then not Check then
             Add ("rlimit=" &
                  Image (In_Force (Solver_Steps) * Z3_Rlimit_Per_Step));
          end if;
@@ -14287,12 +14301,15 @@ package body Adalang_Analyzer.VC_Prover is
       for Index in 1 .. Count loop
          GNAT.OS_Lib.Free (Args (Index));
       end loop;
-      Runs := Runs + 1;
+      if not Check then
+         Runs := Runs + 1;
+      end if;
 
       declare
          Line : constant String := First_Line (Output_Name.all);
          Deleted : Boolean := False;
       begin
+         Last_Output := To_Unbounded_String (Line);
          GNAT.OS_Lib.Delete_File (Output_Name.all, Deleted);
          if not Deleted then
             Log_Verbose ("could not remove solver output file");
@@ -14308,7 +14325,9 @@ package body Adalang_Analyzer.VC_Prover is
          --  No answer. Z3 says "unknown" whether its time or its resource
          --  limit stopped it, so the time is told by the clock: a run that
          --  took nine tenths of its time limit counts as stopped by it.
-         if Long_Long_Integer (Elapsed * 1_000) * 10 >= Limit * 9 then
+         if not Check
+           and then Long_Long_Integer (Elapsed * 1_000) * 10 >= Limit * 9
+         then
             Time_Stops := Time_Stops + 1;
          end if;
          Answer := Solver_Unknown;
@@ -14331,6 +14350,103 @@ package body Adalang_Analyzer.VC_Prover is
          return;
    end Run_Solver;
 
+   --  Whether the solvers answer, found out once in a run, at its first
+   --  query. A solver that does not start (none is found, or the system's
+   --  loader refuses it, as it refuses a Z3 built for a newer C library)
+   --  answers every query with nothing, which is "unknown": --verify would
+   --  prove nothing that needs the solvers, and say nothing of it. A
+   --  warning says which solver and why, and every query of the run is then
+   --  one with no solver (Solver_Unavailable), as the report states.
+   type Solvers_State is (Unchecked, Answering, Not_Answering);
+   Solvers : Solvers_State := Unchecked;
+
+   type Solver_Kind is (CVC5_Solver, Z3_Solver);
+
+   --  Why the solver of Kind does not answer "unsat" to (assert false), or
+   --  "" when it does.
+   function Solver_Problem (Kind : Solver_Kind) return String is
+      Is_CVC5    : constant Boolean := Kind = CVC5_Solver;
+      Name       : constant String := (if Is_CVC5 then "CVC5" else "Z3");
+      Path       : constant String :=
+        (if Is_CVC5 then Solver_Path ("cvc5", "ADALANG_CVC5")
+         else Solver_Path ("z3", "ADALANG_Z3"));
+      Input_FD   : GNAT.OS_Lib.File_Descriptor;
+      Input_Name : GNAT.OS_Lib.String_Access;
+      File       : Ada.Text_IO.File_Type;
+      Answer     : Solver_Answer := Solver_Unknown;
+      Deleted    : Boolean := False;
+      Suffix     : GNAT.OS_Lib.String_Access :=
+        GNAT.OS_Lib.Get_Executable_Suffix;
+      Exists     : constant Boolean :=
+        Path /= ""
+        and then (GNAT.OS_Lib.Is_Regular_File (Path)
+                  or else GNAT.OS_Lib.Is_Regular_File (Path & Suffix.all));
+   begin
+      GNAT.OS_Lib.Free (Suffix);
+      if Path = "" then
+         return Name & " is not found";
+      elsif not Exists then
+         return Name & " is not found at " & Path;
+      end if;
+
+      GNAT.OS_Lib.Create_Temp_File (Input_FD, Input_Name);
+      if Input_FD = GNAT.OS_Lib.Invalid_FD or else Input_Name = null then
+         return "";  --  Nothing is known of the solver.
+      end if;
+      GNAT.OS_Lib.Close (Input_FD);
+      Ada.Text_IO.Open (File, Ada.Text_IO.Out_File, Input_Name.all);
+      Ada.Text_IO.Put_Line (File, "(set-logic ALL)");
+      Ada.Text_IO.Put_Line (File, "(assert false)");
+      Ada.Text_IO.Put_Line (File, "(check-sat)");
+      Ada.Text_IO.Close (File);
+      Run_Solver (Path, Is_CVC5, Input_Name.all, Answer, Check => True);
+      GNAT.OS_Lib.Delete_File (Input_Name.all, Deleted);
+      if not Deleted then
+         Log_Verbose ("could not remove solver input file");
+      end if;
+      GNAT.OS_Lib.Free (Input_Name);
+
+      if Answer = Solver_Unsat then
+         return "";
+      elsif Length (Last_Output) = 0 then
+         return Name & " (" & Path & ") does not answer";
+      else
+         return Name & " (" & Path & ") does not answer: " &
+           To_String (Last_Output);
+      end if;
+   exception
+      when others =>
+         if Ada.Text_IO.Is_Open (File) then
+            Ada.Text_IO.Close (File);
+         end if;
+         if Input_Name /= null then
+            GNAT.OS_Lib.Delete_File (Input_Name.all, Deleted);
+            if not Deleted then
+               Log_Verbose ("could not remove solver input file");
+            end if;
+            GNAT.OS_Lib.Free (Input_Name);
+         end if;
+         return "";
+   end Solver_Problem;
+
+   procedure Check_Solvers is
+      procedure Report (Problem : String) is
+      begin
+         if Problem /= "" then
+            Solvers := Not_Answering;
+            Ada.Text_IO.Put_Line
+              (Ada.Text_IO.Standard_Error,
+               "adalang-analyzer: warning: the solver " & Problem &
+               "; --verify proves nothing that needs the solvers (set " &
+               "ADALANG_CVC5 and ADALANG_Z3 to solvers that run)");
+         end if;
+      end Report;
+   begin
+      Solvers := Answering;
+      Report (Solver_Problem (CVC5_Solver));
+      Report (Solver_Problem (Z3_Solver));
+   end Check_Solvers;
+
    --  Asks both solvers. Only an UNSAT answer from both is ever acted on,
    --  so Z3 does not run once CVC5 has answered anything else.
    function Run_Query
@@ -14345,7 +14461,10 @@ package body Adalang_Analyzer.VC_Prover is
       CVC5, Z3   : Solver_Answer;
       Deleted    : Boolean := False;
    begin
-      if CVC5_Path = "" or else Z3_Path = "" then
+      if Solvers = Unchecked then
+         Check_Solvers;
+      end if;
+      if Solvers = Not_Answering then
          return Solver_Unavailable;
       end if;
 

@@ -506,7 +506,15 @@ The backend locates `cvc5` and `z3` beside the analyzer's executable, where a
 release archive puts them, then on `PATH`, then in Alire's standard GNATprove
 installation. `ADALANG_CVC5` and `ADALANG_Z3` select explicit executables,
 before any of these. Solver calls have a two-second limit each and never pass source
-text through a shell.
+text through a shell. At its first query, a run checks that each solver
+answers: asked what `(assert false)` gives, with ten seconds of its own and
+not counted in the report's solver runs, each must say `unsat`. A solver
+that is not found, or that does not start (as a Z3 built for a newer C
+library than the system's does not), is named in a warning with what it
+printed, and the checks of that run that need the solvers stay `Unproved`,
+the report giving "CVC5/Z3 prover portfolio is unavailable" as the reason.
+Without the check, such a solver answers every query with nothing, which
+is a solver that does not know, and nothing says why no check is proved.
 
 The CFG verifier also carries a symbolic state beside the interval state.
 Straight-line assignments are retained as symbolic substitutions, relational

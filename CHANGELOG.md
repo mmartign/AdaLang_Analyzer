@@ -43,6 +43,16 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   manylinux2014 (C library 2.14). The release script stops if a program
   of the Linux archive needs a newer C library than 2.35, or if a
   packaged solver does not answer a query.
+- A solver that is not found or does not start no longer passes, under
+  `--verify`, for one that does not know. At its first query a run asks
+  each solver what `(assert false)` gives (ten seconds, not counted in the
+  report's solver runs); one that does not say `unsat` is named in a
+  warning with the first line it printed (`the solver Z3 (...) does not
+  answer: ... version 'GLIBC_2.38' not found`), and the checks of the run
+  that need the solvers are unproved with "CVC5/Z3 prover portfolio is
+  unavailable" as the reason. A missing solver was already taken for no
+  solver, but without a warning, and a solver named by `ADALANG_CVC5` or
+  `ADALANG_Z3` that does not exist was taken for one that does not know.
 
 ## [1.18.0] - 2026-12-07
 

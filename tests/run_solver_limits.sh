@@ -11,10 +11,15 @@ set -eu
 #   3. the solvers get exactly the command lines the limit calls for: by
 #      default those of releases before the step limit, with steps a resource
 #      limit (Z3 rlimit, CVC5 --rlimit-per) and the safety time stop, and a
-#      quarter of either in the passes over the instances of a generic unit;
+#      quarter of either in the passes over the instances of a generic unit,
+#      besides the query that checks they answer (10 s, no steps);
 #   4. on the fixtures, a step budget gives the statuses the time limit gives;
 #   5. solvers beside the executable, as a release archive holds them, come
-#      before those on PATH.
+#      before those on PATH;
+#   6. a solver that does not answer, missing or refused by the system's
+#      loader, is named in one warning, and the run proves nothing with the
+#      solvers, which the report says; the query that checks the solvers
+#      answer, (assert false) with a time limit of its own, is not counted.
 
 analyzer=${ANALYZER:-./bin/adalang_analyzer}
 work=$(mktemp -d "${TMPDIR:-/tmp}/adalang-solver-limits.XXXXXX")
@@ -136,20 +141,36 @@ expect_calls() {
    fi
 }
 
-expect_calls "cvc5 --lang=smt2 --tlimit=2000 FILE
+#  The query that checks the solvers answer, once in a run.
+check_calls="cvc5 --lang=smt2 --tlimit=10000 FILE
+z3 -smt2 -t:10000 FILE"
+
+expect_calls "$check_calls
+cvc5 --lang=smt2 --tlimit=2000 FILE
 z3 -smt2 -t:2000 FILE" "$fixture"
 
-expect_calls "cvc5 --lang=smt2 --tlimit=6000 --rlimit-per=1200000 FILE
+expect_calls "$check_calls
+cvc5 --lang=smt2 --tlimit=6000 --rlimit-per=1200000 FILE
 z3 -smt2 -t:6000 rlimit=21000000 FILE" --solver-steps=3000 "$fixture"
 
-expect_calls "cvc5 --lang=smt2 --tlimit=2000 FILE
+expect_calls "$check_calls
+cvc5 --lang=smt2 --tlimit=2000 FILE
 cvc5 --lang=smt2 --tlimit=500 FILE
 z3 -smt2 -t:2000 FILE" "$generic_spec" "$generic_body"
 
-expect_calls "cvc5 --lang=smt2 --tlimit=6000 --rlimit-per=1200000 FILE
+expect_calls "$check_calls
+cvc5 --lang=smt2 --tlimit=6000 --rlimit-per=1200000 FILE
 cvc5 --lang=smt2 --tlimit=1500 --rlimit-per=300000 FILE
 z3 -smt2 -t:6000 rlimit=21000000 FILE" --solver-steps=3000 \
   "$generic_spec" "$generic_body"
+
+#  The check is not a run of the statistics: the solvers were started
+#  twice more than the report counts.
+calls "$fixture" >/dev/null
+started=$(wc -l <"$work/calls.log" | tr -d ' ')
+counted=$(json_field "$work/calls.json" solverStatistics.runs)
+[ "$started" -eq $((counted + 2)) ] ||
+  fail "the solvers were started $started times, the report counts $counted runs"
 else
 echo "solver limits: command lines not checked (Windows does not start a shell script as a solver)"
 "$analyzer" --no-config --verify --format=json --solver-steps=3000 \
@@ -240,6 +261,57 @@ ADALANG_CVC5="$cvc5" ADALANG_Z3="$z3" PATH="$work/onpath:$PATH" \
   "$fixture" >/dev/null 2>&1 || true
 [ ! -f "$work/which.log" ] ||
   fail "the solvers beside the analyzer came before ADALANG_CVC5/ADALANG_Z3"
+fi
+
+#  --- 6. solvers that do not answer ------------------------------------------
+#
+#  A solver that does not start answers every query with nothing, as one
+#  that does not know does. One warning names it and says why, and the
+#  checks that need the solvers are unproved for want of solvers. The Z3
+#  below fails as the system's loader fails a Z3 built for a newer C
+#  library (a shell script, which Windows does not start); a missing one is
+#  named with the path it was looked for at. Of solvers that answer,
+#  nothing is said.
+
+expect_warning() {
+   label=$1
+   wanted=$2
+   shift 2
+   env "$@" "$analyzer" --no-config --verify --format=json \
+     --output="$work/silent.json" "$fixture" >/dev/null 2>"$work/silent.err" ||
+     true
+   [ "$(grep -c 'warning: the solver' "$work/silent.err")" = 1 ] ||
+     fail "$label: not one warning about the solvers"
+   grep -F "$wanted" "$work/silent.err" >/dev/null ||
+     fail "$label: the warning does not say \"$wanted\""
+   grep -F 'CVC5/Z3 prover portfolio is unavailable' "$work/silent.json" \
+     >/dev/null ||
+     fail "$label: the report does not say the solvers are unavailable"
+   if grep -F '"method": "external-prover"' "$work/silent.json" >/dev/null
+   then
+      fail "$label: a check was proved with the solvers"
+   fi
+}
+
+expect_warning "missing Z3" "the solver Z3 is not found at" \
+  ADALANG_CVC5="$cvc5" ADALANG_Z3="$work/none/z3"
+
+if [ "$wrap_solvers" = yes ]; then
+cat >"$work/z3-refused" <<'EOF'
+#!/bin/sh
+echo "$0: /lib64/libc.so.6: version \`GLIBC_2.38' not found" >&2
+exit 1
+EOF
+chmod +x "$work/z3-refused"
+expect_warning "Z3 refused by the loader" "GLIBC_2.38' not found" \
+  ADALANG_CVC5="$cvc5" ADALANG_Z3="$work/z3-refused"
+fi
+
+ADALANG_CVC5="$cvc5" ADALANG_Z3="$z3" "$analyzer" --no-config --verify \
+  --format=json --output="$work/answering.json" "$fixture" \
+  >/dev/null 2>"$work/answering.err" || true
+if grep -F 'warning: the solver' "$work/answering.err" >/dev/null; then
+   fail "a warning about solvers that answer"
 fi
 
 echo "solver limit tests passed"
