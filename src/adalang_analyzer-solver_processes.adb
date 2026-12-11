@@ -6,7 +6,6 @@
 
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Vectors;
-with Ada.Finalization;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Unchecked_Deallocation;
@@ -205,21 +204,5 @@ package body Adalang_Analyzer.Solver_Processes is
             Give_Up;
       end;
    end Ask;
-
-   --  Ends the processes when the analyzer ends.
-   type Stopper is new Ada.Finalization.Limited_Controlled with null record;
-
-   overriding procedure Finalize (Object : in out Stopper);
-
-   overriding procedure Finalize (Object : in out Stopper) is
-      pragma Unreferenced (Object);
-   begin
-      while not Processes.Is_Empty loop
-         Stop (Processes.Last_Index);
-      end loop;
-   end Finalize;
-
-   Processes_Stopper : Stopper;
-   pragma Unreferenced (Processes_Stopper);
 
 end Adalang_Analyzer.Solver_Processes;

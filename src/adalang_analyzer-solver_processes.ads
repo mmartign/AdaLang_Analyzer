@@ -20,6 +20,12 @@ with GNAT.OS_Lib;
 --  stopped, and the next query starts another. If none can be started, or
 --  one fails before it ever answered, the caller starts a solver for each
 --  query from then on, as releases before did.
+--
+--  Nothing stops the processes when the analyzer ends: its ends of their
+--  pipes close with it, none of them is inherited by another solver, and a
+--  solver that reads the end of its input ends. (Closing them from a
+--  library-level Finalize raised Program_Error on Windows at the end of
+--  every --verify run.)
 package Adalang_Analyzer.Solver_Processes is
 
    type Outcome is
