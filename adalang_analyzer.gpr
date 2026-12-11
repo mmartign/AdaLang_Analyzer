@@ -10,6 +10,27 @@ project AdaLang_Analyzer is
    for Exec_Dir use "bin";
    for Main use ("adalang_analyzer-driver.adb");
 
+   --  A solver starts by posix_spawn on macOS and Linux, and by
+   --  GNAT.OS_Lib.Spawn on Windows, which has no posix_spawn (see
+   --  Adalang_Analyzer.Solver_Spawn).
+   case Adalang_Analyzer_Config.Alire_Host_OS is
+      when "windows" =>
+         for Excluded_Source_Files use ("adalang_analyzer-solver_spawn.adb");
+      when others =>
+         for Excluded_Source_Files use
+           ("adalang_analyzer-solver_spawn__windows.adb");
+   end case;
+
+   package Naming is
+      case Adalang_Analyzer_Config.Alire_Host_OS is
+         when "windows" =>
+            for Body ("Adalang_Analyzer.Solver_Spawn") use
+              "adalang_analyzer-solver_spawn__windows.adb";
+         when others =>
+            null;
+      end case;
+   end Naming;
+
    Common_Switches :=
      Adalang_Analyzer_Config.Ada_Compiler_Switches
      & ("-gnatyM120",  --  Match the project's documented line limit

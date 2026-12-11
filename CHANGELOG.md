@@ -5,6 +5,19 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `--verify` starts its solvers with `posix_spawn` on macOS and Linux
+  (`Adalang_Analyzer.Solver_Spawn`). `GNAT.OS_Lib.Spawn` forked the
+  analyzer before each solver run, and once a project is parsed that fork
+  costs more than many of the runs themselves. On the ten corpora,
+  `--verify` takes 1,233 s instead of 1,552 s on macOS (AWS 119 s -> 73 s,
+  GNATcoll 70 s -> 45 s, libkeccak 490 s -> 362 s); every report is
+  identical. Windows, which has no `posix_spawn` and where
+  `GNAT.OS_Lib.Spawn` does not fork, keeps `GNAT.OS_Lib.Spawn`.
+
 ## [1.19.0] - 2026-12-11
 
 Legacy code and new code under different rules: two profiles,

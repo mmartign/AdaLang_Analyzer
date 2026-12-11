@@ -28,6 +28,7 @@ with Libadalang.Common;
 with Adalang_Analyzer.Ada_Text;
 with Adalang_Analyzer.Config; use Adalang_Analyzer.Config;
 with Adalang_Analyzer.Flow_Eval;
+with Adalang_Analyzer.Solver_Spawn;
 with Adalang_Analyzer.Text_Utils;
 
 package body Adalang_Analyzer.VC_Prover is
@@ -14294,9 +14295,8 @@ package body Adalang_Analyzer.VC_Prover is
       Add (Input_File);
 
       Started := Ada.Calendar.Clock;
-      GNAT.OS_Lib.Spawn
-        (Path, Args (1 .. Count), Output_Name.all, Success, Return_Code,
-         Err_To_Out => True);
+      Solver_Spawn.Spawn
+        (Path, Args (1 .. Count), Output_Name.all, Success, Return_Code);
       Elapsed := Ada.Calendar."-" (Ada.Calendar.Clock, Started);
       for Index in 1 .. Count loop
          GNAT.OS_Lib.Free (Args (Index));
