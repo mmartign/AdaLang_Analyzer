@@ -5,7 +5,20 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.19.1] - 2026-12-11
+
+A faster `--verify`: the solvers start without forking the analyzer, and
+one process of each solver answers the queries of a run one after
+another.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-11), every report is the one 1.19.0 gave: no obligation, no
+finding and no number of solver runs changes, so the gap ledger stays at
+12,374 of the 15,043 checks GNATprove proves (82.3%). `--verify` takes
+933 s on the ten corpora instead of 1,552 s on macOS (AWS 119 s -> 39 s,
+libkeccak 490 s -> 200 s, GNATcoll 70 s -> 23 s, Tokeneer 36 s -> 13 s);
+CoAP-SPARK, whose time goes mostly to the analysis itself, 632 s -> 516 s.
+Windows was not timed.
 
 ### Changed
 
