@@ -1,6 +1,6 @@
 # Checks
 
-AdaLang Analyzer's 302 checks fall into six broad groups:
+AdaLang Analyzer's 304 checks fall into six broad groups:
 
 - **Defect detection** — control-flow, data-flow, expression, case/
   conditional, exception-handling, arithmetic, assignment, and complexity
@@ -24,6 +24,13 @@ AdaLang Analyzer's 302 checks fall into six broad groups:
   paired with a GNATcheck rule (see the
   [GNATcheck rule comparison](gnatcheck-rule-comparison.md)).
 
+Two profiles cut across these groups: `--profile=bug-risk` selects the 67
+checks of real defects, risks and portability, and `--profile=style` the 46
+of style and modernization, which can be kept to the lines a change touches
+or to the sources of a recent edition of Ada (see
+[Configuration](configuration.md), "Profiles"). `-list-checks` names the
+profile of each check that is in one.
+
 Run `./bin/adalang_analyzer -list-checks` for the authoritative catalog and
 guidance shipped by the current binary.
 
@@ -32,7 +39,7 @@ name is accepted wherever the check's own name is (see
 [Configuration](configuration.md)).
 
 <details>
-<summary><strong>Browse all 302 checks</strong></summary>
+<summary><strong>Browse all 304 checks</strong></summary>
 
 <br>
 
@@ -156,7 +163,7 @@ name is accepted wherever the check's own name is (see
 | Automotive | `Circular_Package_Dependency` | Maintainability | Medium | Reports groups of analyzed units whose with clauses form a dependency cycle. | — |
 | Duplication | `Duplicate_Subprogram` | Maintainability | Medium | Reports subprogram bodies, anywhere in the analyzed project, textually identical to another subprogram's. | — |
 | Automotive | `Naming_Convention` | Maintainability | Low | Reports one-character identifiers except loop indices and enumeration literals. | `min_identifier_length` |
-| Automotive | `No_Compiler_Extensions` | Maintainability | High | Reports implementation-defined pragmas, including extension-enabling pragmas. | — |
+| Automotive | `No_Compiler_Extensions` | Maintainability | High | Reports implementation-defined pragmas, including extension-enabling pragmas and pragmas that only a later edition of Ada than the source's defines. | — |
 | Automotive | `No_Runtime_Check_Suppression` | Reliability | High | Reports `Suppress`, `Suppress_All`, and check policies that ignore or disable Ada run-time checks. | — |
 | DO-178C support | `Missing_Requirement_Trace` | Reliability | High | Reports subprogram bodies without a nearby low-level requirement identifier. | — |
 | DO-178C support | `Malformed_Requirement_Trace` | Maintainability | Medium | Reports requirement annotations with no identifier. | — |
@@ -337,6 +344,8 @@ name is accepted wherever the check's own name is (see
 | Coding standard | `Deeply_Nested_Inlining` | Maintainability | Low | Reports inlined subprograms that call inlined subprograms to a depth above the n parameter (3 by default). | `deeply_nested_inlining` |
 | Coding standard | `Integer_Type_As_Enumeration` | Maintainability | Low | Reports integer types that no analyzed source uses in arithmetic, converts, derives from, declares a subtype of or passes to a generic instantiation. | `integer_types_as_enum` |
 | Coding standard | `Same_Instantiation` | Maintainability | Low | Reports generic package instantiations that repeat another instantiation of the same generic with the same actual parameters among the analyzed sources. | `same_instantiations` |
+| Style | `Obsolescent_Feature` | Maintainability | Low | Reports what later editions made obsolescent (RM Annex J) or removed, in a source of the edition that did or a later one: from Ada 95 the Ada 83 forms (library units named without `Ada.`, `Numeric_Error`, package `ASCII`, `use at` and `at mod` clauses, delta constraints and digits constraints of floating point subtypes (J.3), `'Constrained` of a subtype (J.4), `'Storage_Size` of a task subtype and its clause (J.9), pragma `Shared`, the replacement characters `!`, `:` and `%`) and the pragmas Ada 95 removed (`Interface`, `Memory_Size`, `Storage_Unit`, `System_Name`); from Ada 2005 pragma `Interface` (J.12), `Suppress` and `Unsuppress` with `On =>` (J.10), `'Class` of an untagged incomplete type (J.11), the restriction identifiers of J.13 and the conversion functions of `Ada.Characters.Handling` (J.14); from Ada 2012 the pragmas that have an aspect (J.15.1 .. J.15.13: `Inline`, `Pack`, `Import`, `Volatile`, ...) and `Controlled`; from Ada 2022 the elaboration control and distribution pragmas (J.15.14, J.15.15: `Pure`, `Preelaborate`, `Elaborate_Body`, `Remote_Types`, ...); nothing in a source of Ada 83. | — |
+| Portability | `Reserved_Word_Identifier` | Maintainability | Medium | Reports identifiers that a later edition of Ada made reserved words (`abstract`, `aliased`, `protected`, `requeue`, `tagged`, `until`; `interface`, `overriding`, `synchronized`; `some`; `parallel`), which a compiler of that edition rejects. | — |
 | Coding standard | `Compiler_Warning` | Reliability | Medium | Reports the GNAT warnings selected by the options parameter (the letters of a -gnatw switch), found by compiling the sources for semantic checks only; nothing is reported when none is configured. | `warnings` |
 | Coding standard | `Compiler_Style_Check` | Maintainability | Low | Reports the GNAT style messages selected by the options parameter (the letters of a -gnaty switch), found by compiling the sources for semantic checks only; nothing is reported when none is configured. | `style_checks` |
 | Coding standard | `Compiler_Restriction` | Reliability | Medium | Reports violations of the language restrictions listed in the restrictions parameter, as GNAT detects them when compiling the sources for semantic checks only; nothing is reported when none is configured. | `restrictions` |

@@ -16,6 +16,7 @@ with Adalang_Analyzer.Ada_Text;   use Adalang_Analyzer.Ada_Text;
 with Adalang_Analyzer.Checks.Policy_Support;
 use Adalang_Analyzer.Checks.Policy_Support;
 with Adalang_Analyzer.Config;     use Adalang_Analyzer.Config;
+with Adalang_Analyzer.Language_Versions;
 with Adalang_Analyzer.Report;     use Adalang_Analyzer.Report;
 with Adalang_Analyzer.Rules;      use Adalang_Analyzer.Rules;
 with Adalang_Analyzer.Text_Utils; use Adalang_Analyzer.Text_Utils;
@@ -26,6 +27,7 @@ package body Adalang_Analyzer.Checks.Readability is
    use type Libadalang.Common.Ada_Node_Kind_Type;
    use type Libadalang.Common.Token_Kind;
    use type Libadalang.Common.Token_Reference;
+   use type Langkit_Support.Slocs.Source_Location;
 
    subtype Token is Libadalang.Common.Token_Reference;
 
@@ -118,11 +120,74 @@ package body Adalang_Analyzer.Checks.Readability is
         & " package pragma private procedure protected raise range record"
         & " rem renames requeue return reverse select separate some subtype"
         & " synchronized tagged task terminate then type until use when"
-        & " while with xor ";
+        & " while with xor parallel ";
    begin
       return Word'Length > 0
         and then Ada.Strings.Fixed.Index (Words, " " & Word & " ") > 0;
    end Is_Reserved_Word;
+
+   --  True when T, a token Libadalang lexes as an identifier, is written
+   --  where the syntax has an identifier. The reserved words that Ada 95,
+   --  2005, 2012 and 2022 added (abstract, aliased, protected, requeue,
+   --  tagged, until, interface, overriding, synchronized, some, parallel)
+   --  are lexed as identifiers and told apart by the parser, so that an
+   --  Ada 83 unit can still name an object Interface or Protected: there
+   --  the word is an identifier and not a reserved word written in upper
+   --  case.
+   function Is_Identifier_Use
+     (Unit : Libadalang.Analysis.Analysis_Unit; T : Token) return Boolean
+   is
+      Found : Libadalang.Analysis.Ada_Node;
+   begin
+      if Kind_Of (T) /= Libadalang.Common.Ada_Identifier then
+         return False;
+      end if;
+      Found := Unit.Root.Lookup
+        (Langkit_Support.Slocs.Start_Sloc (Span (T)));
+      return not Found.Is_Null
+        and then Found.Kind in Libadalang.Common.Ada_Base_Id
+        and then Langkit_Support.Slocs.Start_Sloc (Found.Sloc_Range) =
+                 Langkit_Support.Slocs.Start_Sloc (Span (T));
+   exception
+      when others =>
+         return False;
+   end Is_Identifier_Use;
+
+   --  True when T is the name of a pragma: "pragma Interface" stays legal
+   --  in every edition (RM J.12).
+   function Is_Pragma_Name
+     (Unit : Libadalang.Analysis.Analysis_Unit; T : Token) return Boolean
+   is
+      Found : constant Libadalang.Analysis.Ada_Node :=
+        Unit.Root.Lookup (Langkit_Support.Slocs.Start_Sloc (Span (T)));
+   begin
+      return not Found.Is_Null
+        and then not Found.Parent.Is_Null
+        and then Found.Parent.Kind = Libadalang.Common.Ada_Pragma_Node;
+   exception
+      when others =>
+         return False;
+   end Is_Pragma_Name;
+
+   --  The Ada 83 replacement character T is written with (RM J.2): "!"
+   --  for "|", ":" for "#" in a based literal, "%" for the quotation
+   --  marks of a string literal; "" when there is none.
+   function Replacement_Character (T : Token) return String is
+      Text : constant String := Token_Text (T);
+   begin
+      case Kind_Of (T) is
+         when Libadalang.Common.Ada_Pipe =>
+            return (if Text = "!" then "!" else "");
+         when Libadalang.Common.Ada_String =>
+            return (if Text'Length > 0 and then Text (Text'First) = '%'
+                    then "%" else "");
+         when Libadalang.Common.Ada_Integer | Libadalang.Common.Ada_Decimal =>
+            return (if Ada.Strings.Fixed.Index (Text, ":") > 0
+                    then ":" else "");
+         when others =>
+            return "";
+      end case;
+   end Replacement_Character;
 
    --  Applies Process to each comma-separated, trimmed, non-empty item.
    procedure For_Each_Item
@@ -257,7 +322,41 @@ package body Adalang_Analyzer.Checks.Readability is
                   Report_At_Token
                     (Unit, T, Annotated_Comment, "annotated comment");
                end if;
-            elsif Rule_States (Lowercase_Keyword) = Enabled
+            else
+               if Rule_States (Obsolescent_Feature) = Enabled
+                 and then Replacement_Character (T) /= ""
+               then
+                  Report_At_Token
+                    (Unit, T, Obsolescent_Feature,
+                     "Ada 83 replacement character "
+                     & Replacement_Character (T) & " (RM J.2)");
+               end if;
+
+               if Rule_States (Reserved_Word_Identifier) = Enabled
+                 and then Kind = Libadalang.Common.Ada_Identifier
+                 and then Previous_Kind /= Libadalang.Common.Ada_Tick
+               then
+                  declare
+                     Low     : constant String :=
+                       Ada.Characters.Handling.To_Lower (Token_Text (T));
+                     Edition : constant String :=
+                       Language_Versions.Reserved_Since (Low);
+                  begin
+                     if Edition /= ""
+                       and then Is_Identifier_Use (Unit, T)
+                       and then not Is_Pragma_Name (Unit, T)
+                     then
+                        Report_At_Token
+                          (Unit, T, Reserved_Word_Identifier,
+                           "identifier " & Token_Text (T)
+                           & " is a reserved word since " & Edition);
+                     end if;
+                  end;
+               end if;
+            end if;
+
+            if Kind /= Libadalang.Common.Ada_Comment
+              and then Rule_States (Lowercase_Keyword) = Enabled
               and then Kind /= Libadalang.Common.Ada_Whitespace
               and then Previous_Kind /= Libadalang.Common.Ada_Tick
             then
@@ -266,7 +365,10 @@ package body Adalang_Analyzer.Checks.Readability is
                   Low  : constant String :=
                     Ada.Characters.Handling.To_Lower (Text);
                begin
-                  if Text /= Low and then Is_Reserved_Word (Low) then
+                  if Text /= Low
+                    and then Is_Reserved_Word (Low)
+                    and then not Is_Identifier_Use (Unit, T)
+                  then
                      Report_At_Token
                        (Unit, T, Lowercase_Keyword,
                         "reserved word " & Low & " is not in lower case");
@@ -314,6 +416,8 @@ package body Adalang_Analyzer.Checks.Readability is
         or else Rule_States (End_Of_Line_Comment) = Enabled
         or else Rule_States (Annotated_Comment) = Enabled
         or else Rule_States (Lowercase_Keyword) = Enabled
+        or else Rule_States (Obsolescent_Feature) = Enabled
+        or else Rule_States (Reserved_Word_Identifier) = Enabled
       then
          Analyze_Tokens (Unit);
       end if;

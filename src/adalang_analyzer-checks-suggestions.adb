@@ -11,6 +11,7 @@ with Adalang_Analyzer.Ada_Text; use Adalang_Analyzer.Ada_Text;
 with Adalang_Analyzer.Checks.Policy_Support;
 use Adalang_Analyzer.Checks.Policy_Support;
 with Adalang_Analyzer.Config;
+with Adalang_Analyzer.Language_Versions;
 with Adalang_Analyzer.Rules;    use Adalang_Analyzer.Rules;
 
 package body Adalang_Analyzer.Checks.Suggestions is
@@ -19,6 +20,7 @@ package body Adalang_Analyzer.Checks.Suggestions is
    use type Libadalang.Analysis.Defining_Name;
    use type Libadalang.Common.Ada_Node_Kind_Type;
    use type Libadalang.Common.Call_Expr_Kind;
+   use type Adalang_Analyzer.Language_Versions.Ada_Version;
 
    subtype Node is Libadalang.Analysis.Ada_Node;
 
@@ -669,6 +671,16 @@ package body Adalang_Analyzer.Checks.Suggestions is
                               and then Op in Libadalang.Common.Ada_Op_Or_Else
                                          | Libadalang.Common.Ada_Op_And_Then))
         or else not Is_Predefined (Operation.F_Op)
+      then
+         return;
+      end if;
+
+      --  Values joined by "or" make a membership test with several
+      --  choices (X in A | B), which Ada 2012 introduced; a range pair
+      --  (X in A .. B) can be written in every edition.
+      if Op in Libadalang.Common.Ada_Op_Or | Libadalang.Common.Ada_Op_Or_Else
+        and then Language_Versions.Version_Of (Unit.Get_Filename) <
+                 Language_Versions.Ada_2012
       then
          return;
       end if;

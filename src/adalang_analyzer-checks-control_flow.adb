@@ -3166,6 +3166,62 @@ package body Adalang_Analyzer.Checks.Control_Flow is
       end if;
    end Analyze_Loop_Variant_Presence;
 
+   --  True when Node holds a select statement with a terminate
+   --  alternative: the task leaves the loop through it, when no other task
+   --  can call its entries any more (RM 9.7.1). Nested bodies are not
+   --  looked into.
+   function Has_Terminate_Alternative
+     (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean is
+   begin
+      if Libadalang.Analysis.Is_Null (Node) then
+         return False;
+      end if;
+      case Node.Kind is
+         when Libadalang.Common.Ada_Terminate_Alternative =>
+            return True;
+         when Libadalang.Common.Ada_Body_Node =>
+            return False;
+         when others =>
+            null;  --  adalang-analyzer: ignore Null_Statement
+      end case;
+      for I in 1 .. Node.Children_Count loop
+         if Has_Terminate_Alternative (Node.Child (I)) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Has_Terminate_Alternative;
+
+   --  True when Loop_Node is a statement of the sequence of statements of a
+   --  task body itself, not of a block or a loop in it: the loop of a
+   --  server or cyclic task, which runs as long as the partition does (the
+   --  Ravenscar profile requires it to).
+   function Is_Task_Body_Loop
+     (Loop_Node : Libadalang.Analysis.Base_Loop_Stmt) return Boolean
+   is
+      Current : Libadalang.Analysis.Ada_Node := Loop_Node.Parent;
+   begin
+      if not Libadalang.Analysis.Is_Null (Current)
+        and then Current.Kind = Libadalang.Common.Ada_Named_Stmt
+      then
+         Current := Current.Parent;
+      end if;
+      if Libadalang.Analysis.Is_Null (Current)
+        or else Current.Kind /= Libadalang.Common.Ada_Stmt_List
+      then
+         return False;
+      end if;
+      Current := Current.Parent;
+      if Libadalang.Analysis.Is_Null (Current)
+        or else Current.Kind /= Libadalang.Common.Ada_Handled_Stmts
+      then
+         return False;
+      end if;
+      Current := Current.Parent;
+      return not Libadalang.Analysis.Is_Null (Current)
+        and then Current.Kind = Libadalang.Common.Ada_Task_Body;
+   end Is_Task_Body_Loop;
+
    procedure Analyze_Infinite_Loop
      (Unit : Libadalang.Analysis.Analysis_Unit;
       Loop_Node : Libadalang.Analysis.Base_Loop_Stmt)
@@ -3188,6 +3244,8 @@ package body Adalang_Analyzer.Checks.Control_Flow is
         and then Is_Unconditional
         and then not Has_Loop_Termination
           (Loop_Node.F_Stmts, Target => Loop_Node.As_Ada_Node)
+        and then not Has_Terminate_Alternative (Loop_Node.F_Stmts)
+        and then not Is_Task_Body_Loop (Loop_Node)
       then
          Report_Rule_Violation
            (Unit, Loop_Node, Infinite_Loop,

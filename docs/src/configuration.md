@@ -293,6 +293,19 @@ Useful options include:
                  query (default: 2000; with --solver-steps, 2 per step)
 --automotive     Enable the strict automotive Ada preset
 --do178c=<level> Enable DO-178C verification support for level A, B, C, or D
+--profile=<list> Enable the checks of the bug-risk profile, of the style
+                 profile, or of both (see "Profiles")
+--ada-version=<v>
+                 Edition of the sources that do not state theirs: 83, 95,
+                 2005, 2012 or 2022 (default: 2022; see "Editions of Ada")
+--changed-since=<rev>
+                 Git revision the changes of --scope and --style-scope are
+                 measured from
+--scope=<list>   Report findings only on changed lines, in changed files or
+                 in sources of a recent edition (see "Reporting on what
+                 changed")
+--style-scope=<list>
+                 The same, for the checks of the style profile only
 -checks=<list>   Enable or disable a comma-separated set of checks
 --format=<name>  Select text, JSON, or SARIF output (default: text)
 --output=<file>  Write a JSON or SARIF report to a file
@@ -328,8 +341,8 @@ Useful options include:
 
 Options apply from left to right, starting with the configuration file's
 options (see below). A preset (`--recommended`, `--spark`, `--verify`,
-`--automotive` or `--do178c`) replaces the checks selected before it rather
-than adding to them. A preset given after `--verify` also turns
+`--automotive`, `--do178c` or `--profile`) replaces the checks selected
+before it rather than adding to them. A preset given after `--verify` also turns
 verification off:
 
 - `--verify --recommended` runs the recommended checks, without
@@ -351,6 +364,236 @@ finding that matches `--baseline` remains visible in JSON or SARIF output as an
 existing result, but it does not contribute to the exit status. Fingerprints
 exclude line and column numbers, so inserting unrelated lines does not turn an
 existing finding into a new one.
+
+## Profiles
+
+Two profiles divide the checks by what a finding means, so that legacy code
+can be held to one standard and new code to another:
+
+- `--profile=bug-risk` selects 67 checks of things that can make the
+  program misbehave, meant for all the code, legacy code included:
+  - run-time failures known before run time: `Division_By_Zero`,
+    `Excessive_Shift_Amount`, `Known_Negative_Shift_Amount_Failure`,
+    `Known_Negative_Exponent_Failure`, `Succ_Pred_Boundary_Overflow`,
+    `Reversed_Range` and the nine `Known_*_Failure` checks;
+  - logic defects: `Floating_Equality`, `Dead_Store`,
+    `Overwritten_Assignment`, `Shadowed_Declaration`,
+    `Unreachable_Case_Alternative`, `Overlapping_Case_Ranges`,
+    `Infinite_Loop`, `Duplicate_Boolean_Operand`, `Constant_Condition`,
+    `Unreachable_Code`, `Integer_Division_Before_Multiplication`,
+    `Self_Assignment`, `Same_Operand`, `Duplicate_Condition`,
+    `Duplicate_Exception_Choice`, `Unreachable_Branch`,
+    `Contradictory_Condition`, `Contradictory_Range_Condition`,
+    `Identical_Branches`, `Identical_Case_Alternative`,
+    `Repeated_Statement`, `Constant_Result_Operation`, `Empty_Loop`,
+    `Same_Logic`, `Suspicious_Equality`, `Membership_For_Validity`,
+    `Function_Side_Effect`, `Aliasing_Between_Parameters`,
+    `Assertion_Side_Effect`, `Entry_Barrier_Side_Effect`;
+  - uninitialized objects: `Uninitialized_Read`, `Uninitialized_Output`,
+    `Out_Parameter_Read_In_Exception_Handler`;
+  - exceptions swallowed or misordered: `Exception_Swallowed`,
+    `Empty_Exception_Handler`, `Handler_Order`,
+    `Reraise_Discards_Occurrence`, `Non_Visible_Exception`;
+  - hazardous constructs: `Use_After_Free`, `Double_Free`,
+    `Unclosed_File_Handle`, `Constant_Overlay`, `Non_Constant_Overlay`,
+    `Not_Imported_Overlay`, `Unchecked_Address_Conversion`,
+    `Potentially_Blocking_Operation`, `Non_Component_In_Barrier`;
+  - portability: `Reserved_Word_Identifier`, `No_Compiler_Extensions`,
+    `Bit_Record_Without_Layout`, `Size_Attribute_For_Type`,
+    `Implicit_Small`.
+- `--profile=style` selects 46 checks of what makes the code harder to read
+  or less current without changing what it does, meant for new and changed
+  code:
+  - redundant, unused and empty code: `Unused_Variable`,
+    `Unused_Parameter`, `Unused_With_Clause`, `Duplicate_With_Clause`,
+    `Wrong_Parameter_Mode`, `Swappable_Parameters`, `Duplicate_Subprogram`,
+    `Redundant_Abs`, `Redundant_Unary_Minus`, `Redundant_Final_Return`,
+    `Redundant_If_Boolean_Return`, `Redundant_Boolean_Comparison`,
+    `Redundant_Type_Conversion`, `Ineffective_Operation`,
+    `Unnecessary_Else_After_Return`, `Empty_If_Body`, `Empty_Elsif_Body`,
+    `Empty_Then_Body`, `Empty_Else_Body`, `Null_Case_Alternative`,
+    `Nested_Path`;
+  - complexity: `Cyclomatic_Complexity`, `Deep_Nesting`,
+    `Too_Many_Parameters`;
+  - layout and naming: `Long_Line`, `Trailing_Whitespace`,
+    `Lowercase_Keyword`, `Numeric_Format`, `No_Closing_Name`,
+    `Profile_Discrepancy`, `Identifier_Casing`, `Identifier_Prefixes`,
+    `Identifier_Suffixes`, `Missing_Header`;
+  - modernization: `Obsolescent_Feature`, `Missing_Overriding_Indicator`,
+    `Use_Simple_Loop`, `Use_While_Loop`, `Use_For_Loop`, `Use_Range`,
+    `Use_Membership`, `Use_If_Expression`, `Use_Case_Statement`,
+    `Use_Record_Aggregate`, `Use_For_Of_Loop`, `Use_Array_Slice`.
+- `--profile=bug-risk,style` selects both.
+
+A check is in at most one profile. The restriction policies, the metrics
+whose limits are a project's own and the assurance checks (SPARK contracts,
+DO-178C traces) are in neither; `--spark`, `--automotive`, `--do178c` and
+`-checks=` select them. `--profile` is a preset, and `-checks=` after it
+refines it. `-list-checks` prints `Profile: bug-risk` or `Profile: style`
+under each check that is in one. In JSON reports each finding carries a
+`"profile"` field, and in SARIF reports a `profile` property; it is empty
+for a check in neither profile.
+
+## Editions of Ada
+
+The analyzer reads every edition of Ada, from Ada 83 to Ada 2022, with one
+grammar. The edition of a source decides which advice it is given and which
+of its constructs are obsolescent. It is, in this order:
+
+1. the edition its configuration pragma names: `pragma Ada_83`,
+   `Ada_95`, `Ada_05` or `Ada_2005`, `Ada_12` or `Ada_2012`, `Ada_22` or
+   `Ada_2022`, before its first unit;
+2. for a source of a GPR project, the edition its compiler switches name
+   (`-gnat83`, `-gnat95`, `-gnat05` or `-gnat2005`, `-gnat12` or
+   `-gnat2012`, `-gnat22` or `-gnat2022`), from the project's
+   `Builder'Global_Compilation_Switches`, then `Compiler'Switches` for the
+   source, or `Compiler'Default_Switches ("Ada")` when the source has no
+   switches of its own; the last of them wins;
+3. the edition `--ada-version` gives: `83`, `95`, `2005`, `2012` or
+   `2022` (also `1983`, `05`, `12`, `22`, `ada83`, `Ada_2012`, ...);
+4. Ada 2022.
+
+The JSON and SARIF reports record it: `analysisConfiguration.adaVersion`
+holds the edition of `--ada-version` and where it came from, and
+`sourceEditions` the edition of each source and whether it came from a
+`pragma`, the `project`, the `option` or the `default`.
+
+Advice that needs a later edition is given only to sources of that
+edition: `Missing_Overriding_Indicator` from Ada 2005, `Use_For_Of_Loop`,
+`Use_If_Expression` and the `or` form of `Use_Membership` from Ada 2012,
+`Membership_For_Validity` (`'Valid`) from Ada 95. `Obsolescent_Feature`
+reports nothing in a source of Ada 83, where the forms it looks for are the
+language, and `No_Compiler_Extensions` takes the pragmas Ada 83 defined
+(`Shared`, `Memory_Size`, `Storage_Unit`, `System_Name`), and
+`Controlled` before Ada 2012, for what they were, and reports a pragma a
+later edition defines as implementation-defined in a source of an earlier
+one, naming the edition that defines it: `Volatile` or `Elaborate_Body` in
+a source of Ada 83, `Assert`, `Unsuppress` or `No_Return` in one of
+Ada 95, `Independent` or `CPU` in one of Ada 2005, `Conflict_Check_Policy`
+in one of Ada 2012 (a compiler of the source's edition need not know it;
+GNAT takes it as its own), and `Interface` in one of Ada 95, which removed
+it before Ada 2005 took it back into Annex J. The pragmas that name the edition are GNAT's,
+not the language's: `No_Compiler_Extensions` reports them, as GNAT's
+`No_Implementation_Pragmas` restriction rejects them; the project switch,
+or `--ada-version`, states the edition without one.
+
+Two checks look at what changed between editions:
+
+- `Obsolescent_Feature` (style profile) reports what a later edition
+  made obsolescent (RM Annex J) or removed, in a source of the edition
+  that did or a later one:
+  - Ada 95: the Ada 83 forms: the library units named without `Ada.`
+    (`Text_IO`, `Unchecked_Conversion`, ...), `Numeric_Error`, package
+    `ASCII`, `for X use at`, `at mod`, delta constraints and the digits
+    constraints of floating point subtypes (J.3; not those of decimal
+    fixed point subtypes), `S'Constrained` of a subtype (J.4; not of an
+    object), `T'Storage_Size` of a task subtype and
+    `for T'Storage_Size use` (J.9; not of a task object, nor of an access
+    type), pragma `Shared`, the replacement characters `!`, `:` and `%`,
+    and the pragmas Ada 95 removed (`Interface`, `Memory_Size`,
+    `Storage_Unit`, `System_Name`);
+  - Ada 2005: pragma `Interface`, which Ada 2005 took back into Annex J
+    (J.12); `Suppress (Check, On => X)` and `Unsuppress` with `On`
+    (J.10), which Ada 95 defines; `T'Class` of an incomplete type that is
+    not tagged (`type T;`) where its full view is not seen, for
+    `type T is tagged;` (J.11); the restriction identifiers
+    `No_Asynchronous_Control`, `No_Unchecked_Conversion` and
+    `No_Unchecked_Deallocation`, for `No_Dependence` (J.13); the
+    functions `Is_Character`, `Is_String`, `To_Character`, `To_String`,
+    `To_Wide_Character` and `To_Wide_String` of
+    `Ada.Characters.Handling`, for those of `Ada.Characters.Conversions`
+    (J.14; a call is reported only when it resolves to
+    `Ada.Characters.Handling`);
+  - Ada 2012: the pragmas that have an aspect of the same name (J.15.1 ..
+    J.15.13: `Inline`, `No_Return`, `Pack`, `Storage_Size`, `Import`,
+    `Export`, `Convention`, `Unchecked_Union`, `Interrupt_Handler`,
+    `Attach_Handler`, `Atomic`, `Volatile`, `Independent` and their
+    `_Components` forms, `CPU`, `Dispatching_Domain`, `Priority`,
+    `Interrupt_Priority`, `Relative_Deadline`, `Asynchronous`), and
+    `pragma Controlled`, which Ada 2012 removed;
+  - Ada 2022: the elaboration control pragmas `Preelaborate`,
+    `Preelaborable_Initialization`, `Pure` and `Elaborate_Body` (J.15.14)
+    and the distribution pragmas `Shared_Passive`, `Remote_Types`,
+    `Remote_Call_Interface` and `All_Calls_Remote` (J.15.15).
+
+  In a source of Ada 2012 or 2022 the pragmas of J.15 are usually many:
+  the check is in the style profile, and `--style-scope` keeps its
+  findings to changed lines or to the sources of an edition.
+- `Reserved_Word_Identifier` (bug-risk profile) reports, in a source of any
+  edition, identifiers that a later edition made reserved words: `abstract`,
+  `aliased`, `protected`, `requeue`, `tagged` and `until` (Ada 95),
+  `interface`, `overriding` and `synchronized` (Ada 2005), `some` (Ada 2012)
+  and `parallel` (Ada 2022). The source is legal in its edition, and a
+  compiler of a later one rejects it. `pragma Interface` is not one of them.
+
+The checks that look for a construct find its Ada 83 spelling too:
+`No_Unchecked_Conversion`, `No_Unchecked_Deallocation`, `Use_After_Free`
+and `Double_Free` know `Unchecked_Conversion` and `Unchecked_Deallocation`
+without `Ada.`, and through renamings; the overlay checks
+(`Constant_Overlay`, `Not_Imported_Overlay`, ...) and
+`Representation_Clause_Policy` know `for X use at`. `Lowercase_Keyword`
+does not take an Ada 83 identifier such as `Protected` for a reserved word
+written in capitals, and `Infinite_Loop` leaves alone the loop of a task
+body and a loop with a `terminate` alternative, which run as long as the
+partition does.
+
+Libadalang parses an identifier that a later edition reserved wherever the
+word cannot be the reserved word, which is almost everywhere. It reads the
+word as reserved, and the source does not parse, in three places:
+
+- `Abstract` as the first declaration of a subprogram body, or as the first
+  word of a statement there (`procedure P is Abstract : Integer;` reads as
+  `is abstract`);
+- `Aliased` as a subtype mark: the type of an object, a parameter, a
+  generic formal object or the components of an array
+  (`X : Aliased;`, `array (...) of Aliased`);
+- `Until` or `Abstract` as the operand of a delay statement
+  (`delay Until;`).
+
+Such a source is reported with Libadalang's diagnostics and is not
+analyzed; renaming the entity, as the compiler of a later edition requires
+anyway, makes it parse.
+
+## Reporting on what changed
+
+Old code that works is often not to be touched for style, while new and
+changed code is to be clean. `--scope` keeps the findings of every check,
+and `--style-scope` those of the checks of the style profile, to where one
+of the items of a comma-separated list holds:
+
+| Item | A finding is kept when it is |
+| --- | --- |
+| `all` | anywhere (the default) |
+| `changed-lines` | on a line added or changed since `--changed-since` |
+| `changed-files` | in a file added or changed since `--changed-since` |
+| `ada95`, `ada2005`, `ada2012`, `ada2022` | in a source of that edition or a later one |
+
+The changes are those of the work tree, uncommitted changes and files git
+does not track yet included, against the commit where the history of
+`HEAD` and of the `--changed-since` revision meet (`git merge-base`): on a
+branch, what the branch changed since it left the revision, whatever the
+revision did after. git runs in the current directory. A scope about
+changes needs `--changed-since`, and the run fails if git cannot give the
+changes.
+
+```sh
+# Defects everywhere, style only on what this branch changed
+./bin/adalang_analyzer --profile=bug-risk,style \
+  --changed-since=origin/main --style-scope=changed-lines -P app.gpr
+
+# Style only in sources of Ada 2012 and later, and on the changed lines of
+# the older ones
+./bin/adalang_analyzer --profile=bug-risk,style --ada-version=83 \
+  --changed-since=origin/main --style-scope=ada2012,changed-lines -P app.gpr
+```
+
+A finding out of scope is not reported, does not count, does not make the
+run fail and is not written to `--write-baseline`. The text summary says
+how many there were (`Out of scope  : N`), and the JSON and SARIF reports
+record `changedSince`, the base commit (`changedBase`), `scope`,
+`styleScope` and `outOfScopeFindings`. `--baseline` still applies to the
+findings in scope, so the two combine: a baseline for what was accepted,
+a scope for what was not touched.
 
 ## Solver limits and reproducible results
 

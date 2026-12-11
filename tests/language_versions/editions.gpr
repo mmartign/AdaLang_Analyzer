@@ -1,0 +1,11 @@
+--  Sources of three editions in one project (tests/run_legacy_editions.sh):
+--  the project compiles its sources as Ada 95, modern.adb as Ada 2012, and
+--  pinned.adb says with a configuration pragma that it is of Ada 2012.
+project Editions is
+   for Source_Dirs use (".");
+   for Source_Files use ("plain.adb", "modern.adb", "pinned.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-g", "-gnat95");
+      for Switches ("modern.adb") use ("-O0", "-gnat2012");
+   end Compiler;
+end Editions;

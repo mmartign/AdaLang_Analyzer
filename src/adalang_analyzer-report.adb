@@ -16,9 +16,11 @@ with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Interfaces;
 
+with Adalang_Analyzer.Change_Scope;
 with Adalang_Analyzer.Compliance_Mapping;
 with Adalang_Analyzer.Config;
 with Adalang_Analyzer.Gnatprove_Import;
+with Adalang_Analyzer.Language_Versions;
 with Adalang_Analyzer.Proof_Obligations;
 with Adalang_Analyzer.Text_Utils;
 with Adalang_Analyzer.VC_Prover;
@@ -835,6 +837,45 @@ package body Adalang_Analyzer.Report is
         (File, Inner, "scenarioVariables", Scenario_Variables);
       Emit_String_Array
         (File, Inner, "analyzedFiles", Analyzed_Files, Paths => True);
+      --  The edition each analyzed source was taken to be written in, and
+      --  where that was found (Language_Versions), then the scopes.
+      Ada.Text_IO.Put_Line
+        (File, Inner & """adaVersion"": {""default"": """ &
+         Language_Versions.Image (Language_Versions.Default_Version) &
+         """, ""origin"": """ &
+         Language_Versions.Origin_Image (Language_Versions.Default_Origin) &
+         """},");
+      Ada.Text_IO.Put (File, Inner & """sourceEditions"": [");
+      declare
+         First : Boolean := True;
+      begin
+         for Item of Analyzed_Files loop
+            Ada.Text_IO.Put
+              (File,
+               (if First then "" else ",") & ASCII.LF & Inner &
+               "  {""file"": """ & JSON_Escape (Normalized_Path (Item)) &
+               """, ""edition"": """ &
+               Language_Versions.Image (Language_Versions.Version_Of (Item)) &
+               """, ""origin"": """ &
+               Language_Versions.Origin_Image
+                 (Language_Versions.Origin_Of (Item)) & """}");
+            First := False;
+         end loop;
+         Ada.Text_IO.Put_Line
+           (File, (if First then "" else ASCII.LF & Inner) & "],");
+      end;
+      Ada.Text_IO.Put_Line
+        (File, Inner & """changedSince"": """ &
+         JSON_Escape (Change_Scope.Changed_Since) &
+         """, ""changedBase"": """ &
+         JSON_Escape (Change_Scope.Base_Commit) & """,");
+      Ada.Text_IO.Put_Line
+        (File, Inner & """scope"": """ &
+         JSON_Escape (Change_Scope.Scope_Image (False)) &
+         """, ""styleScope"": """ &
+         JSON_Escape (Change_Scope.Scope_Image (True)) &
+         """, ""outOfScopeFindings"": " &
+         Text_Utils.To_Decimal (Change_Scope.Out_Of_Scope_Findings) & ",");
       Ada.Text_IO.Put_Line
         (File, Inner & """skippedChecks"": " &
          Text_Utils.To_Decimal (Skipped_Nodes));
@@ -1024,7 +1065,9 @@ package body Adalang_Analyzer.Report is
                """, ""fingerprint"": """ &
                To_String (Item.Fingerprint) &
                """, ""baseline"": " &
-               (if Item.Matches_Base then "true" else "false") & "}");
+               (if Item.Matches_Base then "true" else "false") &
+               ", ""profile"": """ &
+               Rules.Profile_Name (Rules.Profile_Of (Item.Rule)) & """}");
          end;
       end loop;
       Ada.Text_IO.New_Line (File);
@@ -1196,6 +1239,8 @@ package body Adalang_Analyzer.Report is
                JSON_Escape (To_String (Item.Explanation)) &
                """, ""evidence"": """ &
                JSON_Escape (To_String (Item.Evidence)) &
+               """, ""profile"": """ &
+               Rules.Profile_Name (Rules.Profile_Of (Item.Rule)) &
                """}, ""partialFingerprints"": {""adalang/v1"": """ &
                To_String (Item.Fingerprint) &
                """}, ""locations"": [{""physicalLocation"": {" &
@@ -1387,7 +1432,20 @@ package body Adalang_Analyzer.Report is
       if Is_Muted then
          return;
       end if;
+      --  Advice the edition of the source cannot follow is not given: no
+      --  for-of loop for a source of Ada 95, no overriding indicator for
+      --  one of Ada 83.
+      if not Language_Versions.Permits (Rule, Filename) then
+         return;
+      end if;
       if Already_Reported (Filename, Line_Number, Column, Rule, Message) then
+         return;
+      end if;
+      --  A finding --scope or --style-scope leaves out is counted, and is
+      --  neither reported nor written to a baseline.
+      if not Change_Scope.In_Scope (Rule, Filename, Line_Number) then
+         Change_Scope.Out_Of_Scope_Findings :=
+           Change_Scope.Out_Of_Scope_Findings + 1;
          return;
       end if;
 

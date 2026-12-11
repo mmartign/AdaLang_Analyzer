@@ -20,6 +20,7 @@ with Adalang_Analyzer.Checks.Design_Policy;
 with Adalang_Analyzer.Checks.Expressions;
 with Adalang_Analyzer.Checks.Flow_Policy;
 with Adalang_Analyzer.Checks.Global_Policy;
+with Adalang_Analyzer.Checks.Legacy;
 with Adalang_Analyzer.Checks.Naming;
 with Adalang_Analyzer.Checks.Object_Policy;
 with Adalang_Analyzer.Checks.Readability;
@@ -30,6 +31,7 @@ with Adalang_Analyzer.Checks.Typed_Policy;
 with Adalang_Analyzer.Config;               use Adalang_Analyzer.Config;
 with Adalang_Analyzer.Flow_Domain;          use Adalang_Analyzer.Flow_Domain;
 with Adalang_Analyzer.Flow_Eval;            use Adalang_Analyzer.Flow_Eval;
+with Adalang_Analyzer.Language_Versions;
 with Adalang_Analyzer.Proof_Obligations;
 with Adalang_Analyzer.Report;               use Adalang_Analyzer.Report;
 with Adalang_Analyzer.Rules;                use Adalang_Analyzer.Rules;
@@ -747,60 +749,74 @@ package body Adalang_Analyzer.Checks is
       end case;
    end Analyze_Bug_Finding_Node;
 
-   --  True when Name denotes Ada.Unchecked_Conversion, either by its fully
-   --  qualified spelling or, for an unqualified "Unchecked_Conversion",
-   --  by resolving the name and checking its fully qualified declaration.
-   --  Falls back to the qualified-spelling check alone when resolution
-   --  fails, rather than risk flagging an unrelated same-named generic.
-   function Is_Ada_Unchecked_Conversion
-     (Name : Libadalang.Analysis.Name'Class) return Boolean
+   --  The canonical fully qualified name of the generic unit Name denotes,
+   --  looking through generic renaming declarations: those of the user, and
+   --  the library units Unchecked_Conversion and Unchecked_Deallocation that
+   --  keep the Ada 83 names of Ada.Unchecked_Conversion and
+   --  Ada.Unchecked_Deallocation (RM J.1). "" when Name does not resolve.
+   function Generic_Full_Name
+     (Name : Libadalang.Analysis.Name'Class) return String
+   is
+      Declaration : Libadalang.Analysis.Basic_Decl := Name.P_Referenced_Decl;
+   begin
+      for Step in 1 .. 8 loop
+         exit when Libadalang.Analysis.Is_Null (Declaration)
+           or else Declaration.Kind not in
+             Libadalang.Common.Ada_Generic_Renaming_Decl;
+         Declaration :=
+           (if Declaration.Kind =
+                 Libadalang.Common.Ada_Generic_Subp_Renaming_Decl
+            then Declaration.As_Generic_Subp_Renaming_Decl.F_Renames
+                   .F_Renamed_Object.P_Referenced_Decl
+            else Declaration.As_Generic_Package_Renaming_Decl.F_Renames
+                   .F_Renamed_Object.P_Referenced_Decl);
+      end loop;
+      if Libadalang.Analysis.Is_Null (Declaration) then
+         return "";
+      end if;
+      return Langkit_Support.Text.To_UTF8
+        (Declaration.P_Canonical_Fully_Qualified_Name);
+   end Generic_Full_Name;
+
+   --  True when Name denotes the predefined generic Predefined (such as
+   --  "ada.unchecked_conversion"), by its fully qualified spelling or by
+   --  resolving the name: an Ada 83 name of the unit, "Unchecked_Conversion"
+   --  given in a with clause, or a renaming of it. Falls back to the
+   --  qualified-spelling check alone when resolution fails, rather than
+   --  risk flagging an unrelated same-named generic.
+   function Denotes_Predefined_Generic
+     (Name : Libadalang.Analysis.Name'Class; Predefined : String)
+      return Boolean
    is
       Written_Name : constant String := Canonical_Text (Name);
+      Ada_83_Name  : constant String :=
+        Predefined (Predefined'First + 4 .. Predefined'Last);
    begin
-      if Written_Name = "ada.unchecked_conversion" then
+      if Written_Name = Predefined then
          return True;
-      elsif Written_Name /= "unchecked_conversion" then
-         return False;
       end if;
 
       declare
-         Declaration : constant Libadalang.Analysis.Basic_Decl :=
-           Name.P_Referenced_Decl;
-         Full_Name   : constant String := Langkit_Support.Text.To_UTF8
-           (Declaration.P_Canonical_Fully_Qualified_Name);
+         Full_Name : constant String := Generic_Full_Name (Name);
       begin
-         return Full_Name = "ada.unchecked_conversion";
+         return Full_Name = Predefined
+           or else (Full_Name = Ada_83_Name
+                    and then Written_Name = Ada_83_Name);
       end;
    exception
       when others =>
          --  Keep the qualified spelling useful even when resolution fails,
          --  but do not guess for an unrelated unqualified generic.
-         return Written_Name = "ada.unchecked_conversion";
-   end Is_Ada_Unchecked_Conversion;
+         return Written_Name = Predefined;
+   end Denotes_Predefined_Generic;
+
+   function Is_Ada_Unchecked_Conversion
+     (Name : Libadalang.Analysis.Name'Class) return Boolean
+   is (Denotes_Predefined_Generic (Name, "ada.unchecked_conversion"));
 
    function Is_Ada_Unchecked_Deallocation
      (Name : Libadalang.Analysis.Name'Class) return Boolean
-   is
-      Written_Name : constant String := Canonical_Text (Name);
-   begin
-      if Written_Name = "ada.unchecked_deallocation" then
-         return True;
-      elsif Written_Name /= "unchecked_deallocation" then
-         return False;
-      end if;
-
-      declare
-         Declaration : constant Libadalang.Analysis.Basic_Decl :=
-           Name.P_Referenced_Decl;
-         Full_Name   : constant String := Langkit_Support.Text.To_UTF8
-           (Declaration.P_Canonical_Fully_Qualified_Name);
-      begin
-         return Full_Name = "ada.unchecked_deallocation";
-      end;
-   exception
-      when others =>
-         return Written_Name = "ada.unchecked_deallocation";
-   end Is_Ada_Unchecked_Deallocation;
+   is (Denotes_Predefined_Generic (Name, "ada.unchecked_deallocation"));
 
    function Is_Controlled_Type
      (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean
@@ -1017,6 +1033,7 @@ package body Adalang_Analyzer.Checks is
         or else Name = "preelaborable_initialization"
         or else Name = "preelaborate"
         or else Name = "priority"
+        or else Name = "priority_specific_dispatching"
         or else Name = "profile"
         or else Name = "pure"
         or else Name = "queuing_policy"
@@ -1032,8 +1049,76 @@ package body Adalang_Analyzer.Checks is
         or else Name = "unchecked_union"
         or else Name = "unsuppress"
         or else Name = "volatile"
-        or else Name = "volatile_components";
+        or else Name = "volatile_components"
+        --  Obsolescent, but defined by the language: pragma Interface
+        --  (RM J.12), and the pragmas of later editions.
+        or else Name = "interface"
+        or else Name = "linker_options"
+        or else Name = "default_storage_pool"
+        or else Name = "dispatching_domain"
+        or else Name = "admission_policy"
+        or else Name = "conflict_check_policy"
+        or else Name = "generate_deadlines";
    end Is_Language_Defined_Pragma;
+
+   --  True when Name is a pragma the language defined in the edition
+   --  Edition of a source, and a later edition removed: those of Ada 83
+   --  that Ada 95 dropped (Shared, Memory_Size, Storage_Unit, System_Name),
+   --  and Controlled, which Ada 2012 dropped. GNAT keeps Shared and
+   --  Controlled as its own pragmas, so in a source of a later edition
+   --  they are implementation-defined.
+   function Is_Earlier_Language_Pragma
+     (Name : String; Edition : Language_Versions.Ada_Version) return Boolean
+   is
+      use type Adalang_Analyzer.Language_Versions.Ada_Version;
+   begin
+      if Name in "shared" | "memory_size" | "storage_unit" | "system_name"
+      then
+         return Edition = Language_Versions.Ada_83;
+      elsif Name = "controlled" then
+         return Edition < Language_Versions.Ada_2012;
+      end if;
+      return False;
+   end Is_Earlier_Language_Pragma;
+
+   --  True when Edition, that of a source, defines the pragma Name: a
+   --  pragma of the language that the edition already has
+   --  (Language_Versions.Pragma_Since), or one of an earlier edition that
+   --  it still has (Is_Earlier_Language_Pragma).
+   function Is_Pragma_Of_Edition
+     (Name : String; Edition : Language_Versions.Ada_Version) return Boolean
+   is
+      use type Adalang_Analyzer.Language_Versions.Ada_Version;
+   begin
+      --  Ada 83 defines pragma Interface, Ada 95 removed it, and Ada 2005
+      --  took it back into Annex J (RM J.12).
+      if Name = "interface" then
+         return Edition /= Language_Versions.Ada_95;
+      end if;
+      return (Is_Language_Defined_Pragma (Name)
+              and then Edition >= Language_Versions.Pragma_Since (Name))
+        or else Is_Earlier_Language_Pragma (Name, Edition);
+   end Is_Pragma_Of_Edition;
+
+   --  What No_Compiler_Extensions says of the pragma Name in a source of
+   --  the edition Edition, which does not define it: for a pragma a later
+   --  edition defines, which one, and the edition of the source.
+   function Extension_Pragma_Message
+     (Name : String; Edition : Language_Versions.Ada_Version) return String
+   is
+   begin
+      if Name = "interface" then
+         return "implementation-defined pragma interface used (Ada 95"
+           & " removed it; Ada 2005 took it back, RM J.12)";
+      elsif Is_Language_Defined_Pragma (Name) then
+         return "implementation-defined pragma " & Name
+           & " used (a pragma of the language since Ada "
+           & Language_Versions.Image (Language_Versions.Pragma_Since (Name))
+           & "; the source is of Ada " & Language_Versions.Image (Edition)
+           & ")";
+      end if;
+      return "implementation-defined pragma " & Name & " used";
+   end Extension_Pragma_Message;
 
    --  Bit width of Typ when it is one of the eight predefined Interfaces
    --  modular/signed types (RM B.2) that Shift_Left/Shift_Right/
@@ -1409,14 +1494,21 @@ package body Adalang_Analyzer.Checks is
               and then not Is_Generated_Config_File (Unit.Get_Filename)
             then
                declare
-                  Name : constant String := Normalize_Rule_Name
-                    (Node_Text (Node.As_Pragma_Node.F_Id));
+                  --  Lower case, the underscores kept: the names below
+                  --  are written so ("elaborate_body").
+                  Name : constant String := Canonical_Text
+                    (Node.As_Pragma_Node.F_Id);
                begin
-                  if not Is_Language_Defined_Pragma (Name)
+                  if not Is_Pragma_Of_Edition
+                           (Name,
+                            Language_Versions.Version_Of (Unit.Get_Filename))
                   then
                      Report_Rule_Violation
                        (Unit, Node, No_Compiler_Extensions,
-                        "implementation-defined pragma " & Name & " used");
+                        Extension_Pragma_Message
+                          (Name,
+                           Language_Versions.Version_Of
+                             (Unit.Get_Filename)));
                   end if;
                end;
             end if;
@@ -2132,6 +2224,7 @@ package body Adalang_Analyzer.Checks is
               and then Node.Kind in
                 Libadalang.Common.Ada_Attribute_Def_Clause
                   | Libadalang.Common.Ada_Record_Rep_Clause
+                  | Libadalang.Common.Ada_At_Clause
             then
                Report_Rule_Violation
                  (Unit, Node, Representation_Clause_Policy,
@@ -2305,6 +2398,7 @@ package body Adalang_Analyzer.Checks is
          Naming.Analyze_Node (Unit, Node);
          Representation.Analyze_Node (Unit, Node);
          Suggestions.Analyze_Node (Unit, Node);
+         Legacy.Analyze_Node (Unit, Node);
          Design_Policy.Analyze_Node (Unit, Node);
          Flow_Policy.Analyze_Node (Unit, Node);
          Reference_Policy.Analyze_Node (Unit, Node);

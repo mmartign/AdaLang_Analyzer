@@ -111,6 +111,18 @@ package body Adalang_Analyzer.Checks.Representation is
             end if;
             Current := Current.Parent;
          end loop;
+      elsif Item.Kind = Libadalang.Common.Ada_At_Clause then
+         --  The Ada 83 address clause "for X use at ADDR;" (RM J.7), the
+         --  same specification as "for X'Address use ADDR;".
+         declare
+            Decl : constant Libadalang.Analysis.Basic_Decl :=
+              Item.As_At_Clause.F_Name.P_Referenced_Decl;
+         begin
+            if not Is_Null (Decl) then
+               Object := Decl.As_Ada_Node;
+               Address := Item.As_At_Clause.F_Expr.As_Ada_Node;
+            end if;
+         end;
       elsif Is_Attribute
               (Item.As_Attribute_Def_Clause.F_Attribute_Expr, "address")
       then
@@ -755,6 +767,7 @@ package body Adalang_Analyzer.Checks.Representation is
 
       if Kind in Libadalang.Common.Ada_Aspect_Assoc
            | Libadalang.Common.Ada_Attribute_Def_Clause
+           | Libadalang.Common.Ada_At_Clause
       then
          Guarded
            (Unit, Node,

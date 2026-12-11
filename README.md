@@ -10,7 +10,7 @@ gaps while they are still inexpensive to fix.**
 
 [![CI](https://github.com/mmartign/AdaLang_Analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/mmartign/AdaLang_Analyzer/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-1.18.1-5b4ee5.svg)](CHANGELOG.md)
-[![Checks](https://img.shields.io/badge/checks-302-0f766e.svg)](https://mmartign.github.io/AdaLang_Analyzer/checks.html)
+[![Checks](https://img.shields.io/badge/checks-304-0f766e.svg)](https://mmartign.github.io/AdaLang_Analyzer/checks.html)
 [![Docs](https://img.shields.io/badge/docs-site-1f6feb.svg)](https://mmartign.github.io/AdaLang_Analyzer/)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
@@ -32,7 +32,7 @@ is justified, its SPARK-readiness checks help teams spend proof effort on the
 code that is ready for it.
 
 Built on [Libadalang](https://github.com/AdaCore/libadalang) and maintained by
-[Spazio IT](https://spazioit.com/), the analyzer combines **302
+[Spazio IT](https://spazioit.com/), the analyzer combines **304
 checks**, bounded scalar verification, safety-oriented profiles, stable
 baselines, and text/JSON/SARIF reporting in one open implementation.
 
@@ -121,7 +121,7 @@ guide on the team.
 
 ### 2. Enforceable engineering policy
 
-Select any combination of 302 checks, tune complexity/nesting/parameter/line
+Select any combination of 304 checks, tune complexity/nesting/parameter/line
 length thresholds, and commit the configuration with the project. Every rule
 has a reliability, security, or maintainability classification and a severity
 that survives into JSON and SARIF. Browse the full
@@ -242,7 +242,7 @@ site: **<https://mmartign.github.io/AdaLang_Analyzer/>**
 - [Configuration and usage reference](https://mmartign.github.io/AdaLang_Analyzer/configuration.html)
   — every flag, the project configuration file, and output formats.
 - [Checks catalogue](https://mmartign.github.io/AdaLang_Analyzer/checks.html)
-  — all 302 checks with category, severity, and purpose.
+  — all 304 checks with category, severity, and purpose.
 - [Positioning and approved claims](https://mmartign.github.io/AdaLang_Analyzer/positioning.html),
   [assurance model](https://mmartign.github.io/AdaLang_Analyzer/assurance-model.html),
   [supported verification subset](https://mmartign.github.io/AdaLang_Analyzer/supported-verification-subset.html),

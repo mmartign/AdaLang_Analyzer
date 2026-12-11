@@ -24,6 +24,7 @@ with Libadalang.Auto_Provider;
 with Libadalang.Unit_Files;
 
 with Adalang_Analyzer.Apex_Views;
+with Adalang_Analyzer.Change_Scope;
 with Adalang_Analyzer.Checks;
 with Adalang_Analyzer.Circular_Dependencies;
 with Adalang_Analyzer.Compiler_Checks;
@@ -35,6 +36,7 @@ with Adalang_Analyzer.Config;        use Adalang_Analyzer.Config;
 with Adalang_Analyzer.Config_File;   use Adalang_Analyzer.Config_File;
 with Adalang_Analyzer.Flow_Contracts;
 with Adalang_Analyzer.Flow_Interp;
+with Adalang_Analyzer.Language_Versions;
 with Adalang_Analyzer.Proof_Obligations;
 with Adalang_Analyzer.Project_Files; use Adalang_Analyzer.Project_Files;
 with Adalang_Analyzer.Report;        use Adalang_Analyzer.Report;
@@ -48,6 +50,13 @@ with Adalang_Analyzer.VC_Prover;
 package body Adalang_Analyzer.CLI is
 
    use type Ada.Directories.File_Kind;
+
+   --  The options that take a value after "=" or as the next argument,
+   --  for the profiles, the editions and the scopes.
+   Valued_Options : constant array (1 .. 5) of GNAT.OS_Lib.String_Access :=
+     (new String'("--profile"), new String'("--ada-version"),
+      new String'("--changed-since"), new String'("--scope"),
+      new String'("--style-scope"));
 
    Show_Help_Flag   : Boolean := False;
    Show_Version     : Boolean := False;
@@ -231,6 +240,40 @@ package body Adalang_Analyzer.CLI is
       Ada.Text_IO.Put_Line
         ("  --do178c=<A|B|C|D>    Enable a DO-178C verification-support profile");
       Ada.Text_IO.Put_Line
+        ("  --profile=<list>      Enable the bug-risk profile (defects, " &
+         "risks, portability),");
+      Ada.Text_IO.Put_Line
+        ("                        the style profile (style, " &
+         "modernization), or both:");
+      Ada.Text_IO.Put_Line
+        ("                        --profile=bug-risk,style");
+      Ada.Text_IO.Put_Line
+        ("  --ada-version=<v>     Edition of the sources whose pragma " &
+         "Ada_83 .. Ada_2022 or");
+      Ada.Text_IO.Put_Line
+        ("                        project switch -gnat83 .. -gnat2022 " &
+         "gives none: 83, 95,");
+      Ada.Text_IO.Put_Line
+        ("                        2005, 2012 or 2022 (default: 2022)");
+      Ada.Text_IO.Put_Line
+        ("  --changed-since=<rev> Git revision the changes of --scope and " &
+         "--style-scope");
+      Ada.Text_IO.Put_Line
+        ("                        are measured from (from where HEAD " &
+         "left it)");
+      Ada.Text_IO.Put_Line
+        ("  --scope=<list>        Report findings only where an item " &
+         "holds: all,");
+      Ada.Text_IO.Put_Line
+        ("                        changed-lines, changed-files, ada95, " &
+         "ada2005, ada2012,");
+      Ada.Text_IO.Put_Line
+        ("                        ada2022 (sources of that edition or " &
+         "later)");
+      Ada.Text_IO.Put_Line
+        ("  --style-scope=<list>  The same, for the checks of the style " &
+         "profile only");
+      Ada.Text_IO.Put_Line
         ("  --format=<text|json|sarif> Select report format (default: text)");
       Ada.Text_IO.Put_Line
         ("  --output=<file>       Write the report to a file");
@@ -279,8 +322,8 @@ package body Adalang_Analyzer.CLI is
         ("Options apply in order. A preset (--recommended, --spark, " &
          "--verify, --automotive,");
       Ada.Text_IO.Put_Line
-        ("--do178c) replaces the checks selected before it, and a preset " &
-         "after --verify");
+        ("--do178c, --profile) replaces the checks selected before it, " &
+         "and a preset after --verify");
       Ada.Text_IO.Put_Line
         ("turns verification off; -checks= after a preset refines it.");
    end Show_Help;
@@ -310,6 +353,10 @@ package body Adalang_Analyzer.CLI is
                Ada.Text_IO.Put_Line ("    GNATcheck: " & Names);
             end if;
          end;
+         if Profile_Of (Rule) /= No_Profile then
+            Ada.Text_IO.Put_Line
+              ("    Profile: " & Profile_Name (Profile_Of (Rule)));
+         end if;
       end loop;
    end Print_Check_List;
 
@@ -624,6 +671,60 @@ package body Adalang_Analyzer.CLI is
          Enable (Level_AB_Rules);
       end if;
    end Enable_DO_178C_Preset;
+
+   --  Selects the checks of the profiles List names, comma-separated:
+   --  bug-risk (Rules.Bug_Risk_Rules) and style (Rules.Style_Rules).
+   procedure Enable_Profile_Preset (List : String) is
+      Start  : Positive := List'First;
+      Chosen : array (Selectable_Profile) of Boolean := (others => False);
+
+      procedure Add (Raw : String) is
+         Name : constant String := Ada.Characters.Handling.To_Lower
+           (Ada.Strings.Fixed.Trim (Raw, Ada.Strings.Both));
+      begin
+         if Name in "bug-risk" | "bug_risk" | "bugrisk" then
+            Chosen (Bug_Risk_Profile) := True;
+         elsif Name = "style" then
+            Chosen (Style_Profile) := True;
+         else
+            Ada.Text_IO.Put_Line
+              ("adalang-analyzer: unknown profile '" & Raw &
+               "' (expected bug-risk, style or bug-risk,style)");
+            Invalid_Options := True;
+         end if;
+      end Add;
+   begin
+      for Index in List'Range loop
+         if List (Index) = ',' then
+            Add (List (Start .. Index - 1));
+            Start := Index + 1;
+         end if;
+      end loop;
+      Add (List (Start .. List'Last));
+      if Invalid_Options then
+         return;
+      end if;
+
+      Active_Preset := Profile_Preset;
+      Active_Assurance_Profile := No_Assurance_Profile;
+      Verification_Mode := False;
+      Selected_Profiles := (others => False);
+      for Rule in Rule_Kind loop
+         Rule_States (Rule) := Disabled;
+      end loop;
+      if Chosen (Bug_Risk_Profile) then
+         Selected_Profiles (Bug_Risk_Profile) := True;
+         for Rule of Bug_Risk_Rules loop
+            Rule_States (Rule) := Enabled;
+         end loop;
+      end if;
+      if Chosen (Style_Profile) then
+         Selected_Profiles (Style_Profile) := True;
+         for Rule of Style_Rules loop
+            Rule_States (Rule) := Enabled;
+         end loop;
+      end if;
+   end Enable_Profile_Preset;
 
    --  Parses the -complexity-threshold value; records an invalid-option
    --  error instead of raising when Text isn't a positive integer.
@@ -1250,6 +1351,63 @@ package body Adalang_Analyzer.CLI is
          Earlier_Selection := To_Unbounded_String (Name);
       end Note_Preset;
 
+      --  True when Arg is "--profile=...", "--ada-version=...",
+      --  "--changed-since=...", "--scope=..." or "--style-scope=...".
+      function Is_Valued_Option (Arg : String) return Boolean is
+      begin
+         for Name of Valued_Options loop
+            if Arg'Length > Name.all'Length + 1
+              and then Arg (Arg'First .. Arg'First + Name.all'Length) =
+                       Name.all & "="
+            then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Is_Valued_Option;
+
+      --  Name is the option, Value what follows it; both calls name them.
+      procedure Apply_Valued_Option
+        (Name  : String;
+         Value : String)  --  adalang-analyzer: ignore Swappable_Parameters
+      is
+         Valid : Boolean;
+      begin
+         if Name = "--profile" then
+            Note_Preset ("--profile");
+            Enable_Profile_Preset (Value);
+         elsif Name = "--ada-version" then
+            declare
+               Version : Language_Versions.Ada_Version;
+            begin
+               Language_Versions.Parse (Value, Version, Valid);
+               if Valid then
+                  Language_Versions.Set_Default (Version);
+               else
+                  Ada.Text_IO.Put_Line
+                    ("adalang-analyzer: invalid --ada-version '" & Value &
+                     "' (expected 83, 95, 2005, 2012 or 2022)");
+                  Invalid_Options := True;
+               end if;
+            end;
+         elsif Name = "--changed-since" then
+            if Value = "" then
+               Ada.Text_IO.Put_Line
+                 ("adalang-analyzer: expected a revision for " &
+                  "--changed-since");
+               Invalid_Options := True;
+            else
+               Change_Scope.Set_Changed_Since (Value);
+            end if;
+         elsif Name = "--scope" or else Name = "--style-scope" then
+            Change_Scope.Parse_Scope
+              (Value, For_Style => Name = "--style-scope", Valid => Valid);
+            if not Valid then
+               Invalid_Options := True;
+            end if;
+         end if;
+      end Apply_Valued_Option;
+
       procedure Note_Checks is
       begin
          if Current_Arg > Config_Token_Count
@@ -1410,6 +1568,32 @@ package body Adalang_Analyzer.CLI is
                   Note_Preset ("--do178c");
                   Enable_DO_178C_Preset
                     (Arg (Arg'First + 9 .. Arg'Last));
+               elsif Arg = "--profile"
+                 or else Arg = "--ada-version"
+                 or else Arg = "--changed-since"
+                 or else Arg = "--scope"
+                 or else Arg = "--style-scope"
+               then
+                  if Current_Arg = Argument_Count then
+                     Ada.Text_IO.Put_Line
+                       ("adalang-analyzer: expected argument for " & Arg);
+                     Invalid_Options := True;
+                  else
+                     Apply_Valued_Option
+                       (Name  => Arg,
+                        Value => File_Name_Vectors.Element
+                                   (Merged_Args, Current_Arg + 1));
+                     Current_Arg := Current_Arg + 1;
+                  end if;
+               elsif Is_Valued_Option (Arg) then
+                  declare
+                     Equal : constant Natural :=
+                       Ada.Strings.Fixed.Index (Arg, "=");
+                  begin
+                     Apply_Valued_Option
+                       (Name  => Arg (Arg'First .. Equal - 1),
+                        Value => Arg (Equal + 1 .. Arg'Last));
+                  end;
                elsif Arg = "--format" then
                   if Current_Arg = Argument_Count then
                      Ada.Text_IO.Put_Line
@@ -1779,6 +1963,22 @@ package body Adalang_Analyzer.CLI is
          end if;
       end if;
 
+      if Change_Scope.Needs_Changes and then Change_Scope.Changed_Since = ""
+      then
+         Ada.Text_IO.Put_Line
+           ("adalang-analyzer: the scope items changed-lines and " &
+            "changed-files need --changed-since=<revision>");
+         Invalid_Options := True;
+      elsif Change_Scope.Changed_Since /= ""
+        and then not Change_Scope.Needs_Changes
+      then
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "adalang-analyzer: warning: --changed-since has no effect " &
+            "without --scope or --style-scope naming changed-lines or " &
+            "changed-files");
+      end if;
+
       if Show_Help_Flag then
          Show_Help;
          return;
@@ -1826,8 +2026,8 @@ package body Adalang_Analyzer.CLI is
               (Ada.Text_IO.Standard_Error,
                "adalang-analyzer: warning: no checks are enabled; pass " &
                "-checks=<list>, --recommended, --spark, --verify, " &
-               "--automotive, or --do178c=<level> to actually analyze " &
-               "the source");
+               "--automotive, --do178c=<level>, or --profile=<list> to " &
+               "actually analyze the source");
          end if;
       end;
 
@@ -1911,6 +2111,22 @@ package body Adalang_Analyzer.CLI is
                return;
          end;
       end if;
+
+      declare
+         Loaded : Boolean;
+      begin
+         Change_Scope.Load_Changes (Loaded);
+         if not Loaded then
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+            return;
+         end if;
+         if Change_Scope.Needs_Changes then
+            Log_Verbose
+              ("Changes since " & Change_Scope.Changed_Since & " (merge " &
+               "base " & Change_Scope.Base_Commit & "):" &
+               Change_Scope.Changed_File_Count'Image & " files");
+         end if;
+      end;
 
       --  GNATprove's verdicts go beside obligations, and only --verify
       --  raises any.
@@ -2187,6 +2403,13 @@ package body Adalang_Analyzer.CLI is
          end if;
          Ada.Text_IO.Put_Line ("Files scanned : " & To_Decimal (Source_File_Count));
          Ada.Text_IO.Put_Line ("Violations    : " & To_Decimal (Violations));
+         if Change_Scope.Out_Of_Scope_Findings > 0 then
+            Ada.Text_IO.Put_Line
+              ("Out of scope  : " &
+               To_Decimal (Change_Scope.Out_Of_Scope_Findings) &
+               " (--scope " & Change_Scope.Scope_Image (False) &
+               ", --style-scope " & Change_Scope.Scope_Image (True) & ")");
+         end if;
 
          if Adalang_Analyzer.Proof_Obligations.Count > 0 then
             Ada.Text_IO.Put_Line ("");

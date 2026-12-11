@@ -28,6 +28,8 @@ for test_script in \
   tests/run_objectada_projects.sh \
   tests/run_apex_views.sh \
   tests/run_line_ends.sh \
+  tests/run_legacy_editions.sh \
+  tests/run_profiles.sh \
   tests/run_clone_detection.sh \
   tests/run_cli_robustness.sh \
   tests/run_alire_gnatls_fallback.sh \

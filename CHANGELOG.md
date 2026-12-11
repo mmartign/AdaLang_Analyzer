@@ -7,6 +7,116 @@ and versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Legacy code and new code under different rules: two profiles,
+`--profile=bug-risk` for defects, risks and portability and
+`--profile=style` for style and modernization; the edition of Ada of each
+source, from its pragma, its project's switches or `--ada-version`; and
+`--changed-since` with `--scope` and `--style-scope`, which report
+findings only on what changed since a git revision or only in sources of
+a recent edition. Two checks for code that moves between editions:
+`Obsolescent_Feature` and `Reserved_Word_Identifier` (304 checks).
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-11), no `--verify` obligation changes, so the gap ledger stays at
+12,374 of the 15,043 checks GNATprove proves (82.3%). Findings change in
+four corpora: 17 `No_Compiler_Extensions` findings on pragmas the
+language defines go (Ada_Drivers_Library 16, `Elaborate_Body`,
+`Attach_Handler` and `Interrupt_Priority`; AWS 1, `Elaborate_All`); 8
+`Infinite_Loop` findings on the loop of a task body go (CubedOS 7, the
+message loops of its modules; AWS 1, the reader task of the Jabber
+client); 8 `Use_If_Expression` findings go in Tokeneer's `spark_io.adb`,
+which says `pragma Ada_95`; and 5 `No_Unchecked_Conversion` findings come
+in Tokeneer, on instances of `Unchecked_Conversion` by its Ada 83 name.
+The other sources of the corpora are of Ada 2012 or 2022, by their
+pragma, their project or the default, and lose no advice.
+
+### Added
+
+- `--profile=bug-risk` enables the 67 checks of real defects, run-time
+  failures known before run time, uninitialized objects, swallowed or
+  misordered exceptions, hazardous constructs and portability problems;
+  `--profile=style` the 46 checks of redundant code, complexity, layout,
+  naming and modernization; `--profile=bug-risk,style` both. `-list-checks`
+  names the profile of each check, and JSON and SARIF reports give it for
+  each finding (`"profile"`).
+- The edition of Ada of each source: the one its configuration pragma
+  names (`pragma Ada_83` .. `pragma Ada_2022`), else the one the compiler
+  switches of its GPR project name (`-gnat83` .. `-gnat2022`), else
+  `--ada-version=<83|95|2005|2012|2022>`, else Ada 2022. Advice that needs
+  a later edition is given only to sources of that edition:
+  `Missing_Overriding_Indicator` from Ada 2005, `Use_For_Of_Loop`,
+  `Use_If_Expression` and the `or` form of `Use_Membership` from Ada 2012,
+  `Membership_For_Validity` from Ada 95. JSON and SARIF reports record the
+  edition of each source and where it came from (`sourceEditions`).
+- `--changed-since=<rev>` with `--scope=<list>` (every check) or
+  `--style-scope=<list>` (the checks of the style profile) reports a
+  finding only where an item of the list holds: `changed-lines`,
+  `changed-files` (since the commit where `HEAD` left `<rev>`, work tree
+  and untracked files included), `ada95` .. `ada2022` (sources of that
+  edition or later), `all`. So `--style-scope=ada2012,changed-lines`
+  keeps style findings to Ada 2012 sources and to the changed lines of
+  older ones. Findings out of scope do not count and do not make the run
+  fail; the summary and the reports say how many there were.
+- `Obsolescent_Feature` (style profile): what a later edition made
+  obsolescent (RM Annex J) or removed, in a source of that edition or a
+  later one. From Ada 95, the Ada 83 forms (`Text_IO` and the other
+  library units named without `Ada.`, `Numeric_Error`, `ASCII`,
+  `for X use at`, `at mod`, delta constraints and the digits constraints
+  of floating point subtypes (J.3), `'Constrained` of a subtype (J.4),
+  `'Storage_Size` of a task subtype and its clause (J.9), pragma `Shared`,
+  the replacement characters `!`, `:` and `%`) and the pragmas Ada 95
+  removed (`Interface`, `Memory_Size`, `Storage_Unit`, `System_Name`);
+  from Ada 2005, pragma `Interface` (J.12), `Suppress` and `Unsuppress`
+  with `On =>` (J.10), `'Class` of an untagged incomplete type (J.11), the
+  restriction identifiers `No_Asynchronous_Control`,
+  `No_Unchecked_Conversion` and `No_Unchecked_Deallocation` (J.13) and the
+  conversion functions of `Ada.Characters.Handling` (J.14); from Ada 2012,
+  the pragmas that have an aspect (J.15.1 .. J.15.13: `Inline`, `Pack`,
+  `Import`, `Volatile`, `Priority`, ...) and `Controlled`; from Ada 2022,
+  the elaboration control and distribution pragmas (J.15.14, J.15.15:
+  `Pure`, `Preelaborate`, `Elaborate_Body`, `Remote_Types`, ...). Nothing
+  in a source of Ada 83.
+- `Reserved_Word_Identifier` (bug-risk profile): identifiers that a later
+  edition made reserved words (`abstract`, `aliased`, `protected`,
+  `requeue`, `tagged`, `until`, `interface`, `overriding`, `synchronized`,
+  `some`, `parallel`), which a compiler of that edition rejects.
+
+### Changed
+
+- The checks know the Ada 83 forms of what they look for:
+  `No_Unchecked_Conversion`, `No_Unchecked_Deallocation`, `Use_After_Free`
+  and `Double_Free` find `Unchecked_Conversion` and
+  `Unchecked_Deallocation` named without `Ada.` and through renamings, and
+  the overlay checks (`Constant_Overlay`, `Not_Imported_Overlay`, ...) and
+  `Representation_Clause_Policy` find `for X use at`.
+- `No_Compiler_Extensions` takes the pragmas of the language by the
+  edition that defines them: in a source of an earlier edition, `Volatile`
+  (Ada 95), `Assert`, `Unsuppress`, `No_Return` (Ada 2005), `Independent`,
+  `CPU` (Ada 2012) or `Conflict_Check_Policy` (Ada 2022) is reported as
+  implementation-defined, with the edition that defines it, and so is
+  `Interface` in a source of Ada 95, which removed it.
+- `Infinite_Loop` no longer reports the loop of a task body, nor a loop
+  with a `terminate` alternative: they run as long as the partition does.
+  A loop with no way out nested in one is still reported.
+
+### Fixed
+
+- `No_Compiler_Extensions` reported language-defined pragmas whose names
+  have more than one word (`Elaborate_Body`, `No_Return`,
+  `Atomic_Components`...): their names were compared with hyphens for
+  underscores. The pragmas `Interface`, `Linker_Options`,
+  `Default_Storage_Pool`, `Dispatching_Domain`, `Admission_Policy`,
+  `Conflict_Check_Policy`, `Generate_Deadlines` and
+  `Priority_Specific_Dispatching`, which the language defines, and in an
+  Ada 83 source the pragmas Ada 83 defined (`Shared`,
+  `Memory_Size`, ...) are no longer reported either. The pragmas that name
+  the edition (`Ada_83` .. `Ada_2022`) are GNAT's and still are. The
+  message names the pragma as it is written (`ada_2022`, not `ada-2022`),
+  so a baseline written by 1.18.1 or earlier no longer matches the
+  findings on pragmas of several words: write it again.
+- `Lowercase_Keyword` reported an identifier of an Ada 83 source, such as
+  `Protected` or `Interface`, as a reserved word not in lower case.
+
 ## [1.18.1] - 2026-12-10
 
 Array bounds, and solvers that run: under `--verify` the bounds of the

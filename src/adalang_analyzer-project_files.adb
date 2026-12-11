@@ -20,6 +20,8 @@ with GPR2.Build.Source;
 with GPR2.Build.Source.Sets;
 with GPR2.Options;
 with GPR2.Path_Name;
+with GPR2.Project.Attribute;
+with GPR2.Project.Attribute_Index;
 with GPR2.Project.Registry.Attribute;
 with GPR2.Project.Tree;
 with GPR2.Project.View;
@@ -28,6 +30,7 @@ with Libadalang.Preprocessing;
 with Libadalang.Project_Provider;
 
 with Adalang_Analyzer.Config;
+with Adalang_Analyzer.Language_Versions;
 with Adalang_Analyzer.ObjectAda_Projects;
 with Adalang_Analyzer.Text_Utils;
 
@@ -171,6 +174,65 @@ package body Adalang_Analyzer.Project_Files is
       when others =>
          return False;
    end View_Sets_SPARK_Mode;
+
+   --  Records the edition of Ada that View's compiler switches give to
+   --  its source Source, if they give one: the last
+   --  -gnat83, -gnat95, -gnat2005, -gnat2012 or -gnat2022 switch (or a
+   --  short form) of Builder'Global_Compilation_Switches ("Ada"), then of
+   --  Compiler'Switches for the source when the project gives them, or
+   --  else of Compiler'Default_Switches ("Ada"), in the order gprbuild
+   --  passes them to the compiler.
+   procedure Note_Ada_Version
+     (View : GPR2.Project.View.Object; Source : GPR2.Path_Name.Object)
+   is
+      Path    : constant String := String (Source.Value);
+      Simple  : constant String := String (Source.Simple_Name);
+      Version : Language_Versions.Ada_Version;
+      Found   : Boolean := False;
+
+      procedure Scan (Name : GPR2.Q_Attribute_Id;
+                      Index : GPR2.Project.Attribute_Index.Object;
+                      Given : out Boolean)
+      is
+         Attribute : constant GPR2.Project.Attribute.Object :=
+           View.Attribute (Name, Index);
+         Switch_Version : Language_Versions.Ada_Version;
+      begin
+         Given := Attribute.Is_Defined;
+         if Given then
+            for Value of Attribute.Values loop
+               if Language_Versions.Switch_Version
+                    (String (Value.Text), Switch_Version)
+               then
+                  Version := Switch_Version;
+                  Found := True;
+               end if;
+            end loop;
+         end if;
+      end Scan;
+
+      Ada_Index    : constant GPR2.Project.Attribute_Index.Object :=
+        GPR2.Project.Attribute_Index.Create (GPR2.Ada_Language);
+      Source_Index : constant GPR2.Project.Attribute_Index.Object :=
+        GPR2.Project.Attribute_Index.Create_Source
+          (GPR2.Simple_Name (Simple));
+      Global_Given : Boolean;
+      Given        : Boolean;
+   begin
+      Scan (PRA.Builder.Global_Compilation_Switches, Ada_Index, Global_Given);
+      Scan (PRA.Compiler.Switches, Source_Index, Given);
+      if not Given then
+         Scan (PRA.Compiler.Default_Switches, Ada_Index, Given);
+      end if;
+      if Found then
+         Language_Versions.Set_Project_Version (Path, Version);
+      end if;
+   exception
+      when Error : others =>
+         Config.Log_Verbose
+           ("Could not read the compiler switches of " & Simple & ": "
+            & Ada.Exceptions.Exception_Message (Error));
+   end Note_Ada_Version;
 
    procedure Add_Import_Sources (Sources : File_Name_Vectors.Vector) is
    begin
@@ -395,6 +457,7 @@ package body Adalang_Analyzer.Project_Files is
             if Src.Language = GPR2.Ada_Language then
                Append_Or_Replace_By_Simple_Name
                  (Files, String (Src.Path_Name.Value));
+               Note_Ada_Version (Tree.Root_Project, Src.Path_Name);
                if In_SPARK then
                   File_Name_Vectors.Append
                     (SPARK_Sources, String (Src.Path_Name.Value));

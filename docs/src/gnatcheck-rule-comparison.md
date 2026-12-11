@@ -1,6 +1,6 @@
 # AdaLang Analyzer vs. GNATcheck: rule catalog comparison
 
-This document maps AdaLang Analyzer's 302 checks
+This document maps AdaLang Analyzer's 304 checks
 (`src/adalang_analyzer-rules.ads`) against GNATcheck's predefined-rule
 catalog as described in the [GNATcheck Reference
 Manual](https://docs.adacore.com/live/wave/lkql/html/gnatcheck_rm/gnatcheck_rm/predefined_rules.html)
@@ -19,15 +19,15 @@ edge-case semantics may differ from what's summarized here.
 
 ## Summary
 
-Of AdaLang Analyzer's 302 checks:
+Of AdaLang Analyzer's 304 checks:
 
 | Match strength | Count | Meaning |
 | --- | --- | --- |
 | Direct | 179 | Same check, essentially the same semantics |
 | Close | 28 | Same intent, minor scope difference |
 | Paired through configuration | 17 | Same check, but it reports nothing until its parameters say what to look for, so the benchmark corpora cannot run it |
-| Partial | 17 | Overlaps only through a GNATcheck configurable/generic mechanism (`Restrictions`, `Forbidden_Pragmas`, `Style_Checks`), or covers a narrower/wider case |
-| No GNATcheck counterpart | 61 | Nothing in the predefined catalog does this |
+| Partial | 18 | Overlaps only through a GNATcheck configurable/generic mechanism (`Restrictions`, `Forbidden_Pragmas`, `Style_Checks`), or covers a narrower/wider case |
+| No GNATcheck counterpart | 62 | Nothing in the predefined catalog does this |
 
 Seen from GNATcheck's side: its catalog holds 335 rules, of which 123 are
 `kp_*` detectors for known problems in specific GNAT compiler releases and
@@ -289,6 +289,7 @@ cover a different-shaped case than the nearest predefined rule.
 | No_Compiler_Extensions | Forbidden_Pragmas, Forbidden_Aspects, Forbidden_Attributes | Only via explicit configured lists (`Forbidden_Attributes` added 2026-08-19, missed in the original documentation-based pass) |
 | No_Runtime_Check_Suppression | Restrictions / Forbidden_Pragmas | Only via generic wrappers, not a dedicated suppression-policy rule |
 | Entry_Barrier_Side_Effect | Non_Component_In_Barriers | Related construct (protected entry barrier expressions), different specific defect: GNATcheck flags a barrier referencing something other than a protected-object component, AdaLang flags a barrier calling a function with an `out`/`in out` parameter (found 2026-08-19 while cross-checking this document against `gnatcheck --list-rules`'s real output; was previously miscategorized as "no GNATcheck counterpart") |
+| Obsolescent_Feature | Restrictions (`No_Obsolescent_Features`) | Only via the generic wrapper, with the language-defined restriction on the features of RM Annex J; AdaLang also reports the Ada 83 pragmas later editions removed, and leaves all of them alone in a source of Ada 83, where they are the language |
 
 ## AdaLang rules paired with a GNATcheck rule through configuration
 
@@ -326,7 +327,7 @@ comma-separated list, where GNATcheck reads it from a file.
 
 ## AdaLang rules with no GNATcheck predefined-rule counterpart
 
-61 of AdaLang's 302 rules do something GNATcheck's predefined catalog does
+62 of AdaLang's 304 rules do something GNATcheck's predefined catalog does
 not attempt at all. They cluster into a few groups:
 
 **Flow-sensitive "provably fails" defect detection** (this is GNATprove/
@@ -369,7 +370,8 @@ No_Classwide_Type, No_Unchecked_Access,
 Reraise_Discards_Occurrence,
 Duplicate_Exception_Choice, Redundant_If_Boolean_Return,
 Redundant_Final_Return, Redundant_Abs,
-Redundant_Unary_Minus, Use_After_Free, Double_Free, Unclosed_File_Handle.
+Redundant_Unary_Minus, Use_After_Free, Double_Free, Unclosed_File_Handle,
+Reserved_Word_Identifier.
 
 (`Shadowed_Declaration` is also something GNAT reports as a compiler
 warning. The checks that GNAT's warnings do cover -- Unused_Parameter,
@@ -378,7 +380,9 @@ Wrong_Parameter_Mode, Dead_Store, Overwritten_Assignment,
 Redundant_Type_Conversion, Self_Assignment, Constant_Condition -- are
 paired through GNATcheck's `Warnings` rule in the table above.
 `Missing_Overriding_Indicator` is a `Direct` match on
-`Overriding_Indicators`.)
+`Overriding_Indicators`. `Reserved_Word_Identifier` is what GNAT's `-gnatwy`
+warns about when it compiles a source as an edition earlier than the one
+that reserved the word; GNATcheck has no rule for it.)
 
 ## GNATcheck rules with no AdaLang Analyzer counterpart
 

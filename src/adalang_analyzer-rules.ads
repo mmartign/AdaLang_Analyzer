@@ -315,6 +315,8 @@ package Adalang_Analyzer.Rules is
       Deeply_Nested_Inlining,
       Integer_Type_As_Enumeration,
       Same_Instantiation,
+      Obsolescent_Feature,
+      Reserved_Word_Identifier,
       Compiler_Warning,
       Compiler_Style_Check,
       Compiler_Restriction
@@ -393,6 +395,94 @@ package Adalang_Analyzer.Rules is
       Cyclomatic_Complexity, Deep_Nesting,
       Naming_Convention, No_Compiler_Extensions,
       No_Runtime_Check_Suppression, Suppression_Without_Rationale);
+
+   --  The two profiles --profile selects, for code bases that mix legacy
+   --  code with new code. Bug_Risk_Rules finds what can make the program
+   --  misbehave: logic defects, run-time failures known before run time,
+   --  reads of uninitialized objects, swallowed or misordered exceptions,
+   --  hazardous constructs (overlays, freed storage, files left open,
+   --  blocking in a protected action) and portability problems (words a
+   --  later edition reserves, implementation-defined pragmas, layouts left
+   --  to the compiler). It is meant for all the code, legacy code
+   --  included. Style_Rules finds what makes the code harder to read or
+   --  less current without changing what it does: redundant or dead
+   --  declarations and statements, complexity, layout and naming, and the
+   --  constructs a later edition writes more directly or no longer needs.
+   --  It is meant for new and changed code (--style-scope). A check is in
+   --  at most one of them; the restriction policies, the metrics with
+   --  project-specific limits and the assurance checks (SPARK contracts,
+   --  DO-178C traces) are in neither, and are selected with --spark,
+   --  --automotive, --do178c or -checks.
+   Bug_Risk_Rules : aliased constant Rule_List :=
+     --  Run-time failures known before run time
+     (Division_By_Zero, Excessive_Shift_Amount,
+      Known_Negative_Shift_Amount_Failure, Known_Negative_Exponent_Failure,
+      Succ_Pred_Boundary_Overflow, Reversed_Range,
+      Known_Precondition_Failure, Known_Postcondition_Failure,
+      Known_Assertion_Failure, Known_Range_Check_Failure,
+      Known_Index_Check_Failure, Known_Overflow_Failure,
+      Known_Discriminant_Check_Failure, Known_Enum_Val_Failure,
+      Known_Value_Conversion_Failure,
+      --  Logic defects
+      Floating_Equality, Dead_Store, Overwritten_Assignment,
+      Shadowed_Declaration, Unreachable_Case_Alternative,
+      Overlapping_Case_Ranges, Infinite_Loop, Duplicate_Boolean_Operand,
+      Constant_Condition, Unreachable_Code,
+      Integer_Division_Before_Multiplication, Self_Assignment, Same_Operand,
+      Duplicate_Condition, Duplicate_Exception_Choice, Unreachable_Branch,
+      Contradictory_Condition, Contradictory_Range_Condition,
+      Identical_Branches, Identical_Case_Alternative, Repeated_Statement,
+      Constant_Result_Operation, Empty_Loop, Same_Logic,
+      Suspicious_Equality, Membership_For_Validity, Function_Side_Effect,
+      Aliasing_Between_Parameters, Assertion_Side_Effect,
+      Entry_Barrier_Side_Effect,
+      --  Uninitialized objects
+      Uninitialized_Read, Uninitialized_Output,
+      Out_Parameter_Read_In_Exception_Handler,
+      --  Exceptions
+      Exception_Swallowed, Empty_Exception_Handler, Handler_Order,
+      Reraise_Discards_Occurrence, Non_Visible_Exception,
+      --  Hazardous constructs
+      Use_After_Free, Double_Free, Unclosed_File_Handle, Constant_Overlay,
+      Non_Constant_Overlay, Not_Imported_Overlay,
+      Unchecked_Address_Conversion, Potentially_Blocking_Operation,
+      Non_Component_In_Barrier,
+      --  Portability
+      Reserved_Word_Identifier, No_Compiler_Extensions,
+      Bit_Record_Without_Layout, Size_Attribute_For_Type, Implicit_Small);
+
+   Style_Rules : aliased constant Rule_List :=
+     --  Redundant, unused or empty code
+     (Unused_Variable, Unused_Parameter, Unused_With_Clause,
+      Duplicate_With_Clause, Wrong_Parameter_Mode, Swappable_Parameters,
+      Duplicate_Subprogram, Redundant_Abs, Redundant_Unary_Minus,
+      Redundant_Final_Return, Redundant_If_Boolean_Return,
+      Redundant_Boolean_Comparison, Redundant_Type_Conversion,
+      Ineffective_Operation, Unnecessary_Else_After_Return, Empty_If_Body,
+      Empty_Elsif_Body, Empty_Then_Body, Empty_Else_Body,
+      Null_Case_Alternative, Nested_Path,
+      --  Complexity
+      Cyclomatic_Complexity, Deep_Nesting, Too_Many_Parameters,
+      --  Layout and naming (the conventions report nothing until their
+      --  parameters are set)
+      Long_Line, Trailing_Whitespace, Lowercase_Keyword, Numeric_Format,
+      No_Closing_Name, Profile_Discrepancy, Identifier_Casing,
+      Identifier_Prefixes, Identifier_Suffixes, Missing_Header,
+      --  Modernization
+      Obsolescent_Feature, Missing_Overriding_Indicator, Use_Simple_Loop,
+      Use_While_Loop, Use_For_Loop, Use_Range, Use_Membership,
+      Use_If_Expression, Use_Case_Statement, Use_Record_Aggregate,
+      Use_For_Of_Loop, Use_Array_Slice);
+
+   type Check_Profile is (Bug_Risk_Profile, Style_Profile, No_Profile);
+   subtype Selectable_Profile is
+     Check_Profile range Bug_Risk_Profile .. Style_Profile;
+
+   function Profile_Of (Rule : Rule_Kind) return Check_Profile;
+   --  The profile Rule is in, or No_Profile.
+
+   function Profile_Name (Profile : Check_Profile) return String;
+   --  "bug-risk", "style", or "" for No_Profile.
 
    type Software_Quality is
      (Quality_Security, Quality_Reliability, Quality_Maintainability);
@@ -1634,8 +1724,9 @@ package Adalang_Analyzer.Rules is
       No_Compiler_Extensions =>
         (Name => To_Unbounded_String ("No_Compiler_Extensions"),
          Description => To_Unbounded_String
-           ("Find implementation-defined pragmas and pragmas that enable " &
-            "compiler language extensions."),
+           ("Find implementation-defined pragmas, pragmas that enable " &
+            "compiler language extensions, and pragmas that only a later " &
+            "edition of Ada than the source's defines."),
          Guidance => To_Unbounded_String
            ("Use language-defined pragmas, compile with extensions disabled, " &
             "and isolate any approved vendor dependency."),
@@ -3431,6 +3522,58 @@ package Adalang_Analyzer.Rules is
            ("Share one instantiation if the two need not be distinct."),
          Quality     => Quality_Maintainability,
          Severity    => Severity_Low),
+      Obsolescent_Feature =>
+        (Name        => To_Unbounded_String ("Obsolescent_Feature"),
+         Description => To_Unbounded_String
+           ("Find what later editions made obsolescent (RM Annex J) or " &
+            "removed, in a source of the edition that did or a later " &
+            "one. Ada 95: the Ada 83 names of the library units (Text_IO, " &
+            "Unchecked_Conversion, ... without Ada.), Numeric_Error, the " &
+            "ASCII package, address clauses 'use at', alignment clauses " &
+            "'at mod', delta constraints and digits constraints of " &
+            "floating point subtypes, 'Constrained of a subtype, " &
+            "'Storage_Size of a task subtype and its clause, pragma " &
+            "Shared, the replacement characters !, : and %, and pragmas " &
+            "Interface, Memory_Size, Storage_Unit and System_Name, which " &
+            "Ada 95 removed. Ada 2005: pragma Interface, Suppress and " &
+            "Unsuppress with On, 'Class of an incomplete type that is not " &
+            "tagged, the restriction identifiers No_Asynchronous_Control, " &
+            "No_Unchecked_Conversion and No_Unchecked_Deallocation, and the " &
+            "conversion functions of Ada.Characters.Handling (To_String, " &
+            "Is_Character, ...). " &
+            "Ada 2012: the pragmas that have an aspect (Inline, Pack, " &
+            "Import, Volatile, Priority, ...) and pragma Controlled. " &
+            "Ada 2022: the elaboration control and distribution pragmas " &
+            "(Pure, Preelaborate, Elaborate_Body, Remote_Types, ...). " &
+            "Nothing is reported in a source of Ada 83."),
+         Guidance    => To_Unbounded_String
+           ("Write the form of the later edition: Ada.Text_IO, " &
+            "Constraint_Error, Ada.Characters.Latin_1, an Address or " &
+            "Alignment attribute definition clause or aspect, pragma " &
+            "Import or Atomic (their aspects from Ada 2012), a new floating " &
+            "point type, pragma or aspect Storage_Size and the attribute " &
+            "of a task object, a tagged incomplete type, No_Dependence " &
+            "for the restriction on one unit, the functions of " &
+            "Ada.Characters.Conversions, the aspect of a pragma that has " &
+            "one, and the characters |, # and quotation marks; remove the " &
+            "pragmas the language no longer has."),
+         Quality     => Quality_Maintainability,
+         Severity    => Severity_Low),
+      Reserved_Word_Identifier =>
+        (Name        => To_Unbounded_String ("Reserved_Word_Identifier"),
+         Description => To_Unbounded_String
+           ("Find identifiers that a later edition of Ada made reserved " &
+            "words: abstract, aliased, protected, requeue, tagged and " &
+            "until (Ada 95), interface, overriding and synchronized " &
+            "(Ada 2005), some (Ada 2012) and parallel (Ada 2022). The " &
+            "source is legal in its own edition, but a compiler of a " &
+            "later edition rejects it."),
+         Guidance    => To_Unbounded_String
+           ("Rename the entity, for example Interface_Id for Interface, " &
+            "so that the source compiles in every edition of Ada the " &
+            "project may move to."),
+         Quality     => Quality_Maintainability,
+         Severity    => Severity_Medium),
       Compiler_Warning =>
         (Name        => To_Unbounded_String ("Compiler_Warning"),
          Description => To_Unbounded_String

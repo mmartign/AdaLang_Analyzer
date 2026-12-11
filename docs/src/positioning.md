@@ -123,7 +123,7 @@ established predefined-rule catalog and an LKQL mechanism for adding rules
 without rebuilding the tool.
 
 AdaLang Analyzer now covers that catalog.
-`gnatcheck-rule-comparison.md` maps AdaLang's 302 checks against GNATcheck's
+`gnatcheck-rule-comparison.md` maps AdaLang's 304 checks against GNATcheck's
 predefined rules: 179 are a direct match, 28 close, 17 are paired through
 check parameters, 17 overlap only through a GNATcheck generic mechanism
 (`Restrictions`, `Forbidden_Pragmas`, `Style_Checks`), and 61 have no

@@ -19,7 +19,7 @@ package Adalang_Analyzer.Config is
    type Rule_State is (Disabled, Enabled);
    type Preset_Kind is
      (No_Preset, Recommended_Preset, SPARK_Preset, Verification_Preset,
-      Automotive_Preset, DO_178C_Preset);
+      Automotive_Preset, DO_178C_Preset, Profile_Preset);
    type Assurance_Profile is
      (No_Assurance_Profile, DO_178C_Level_A, DO_178C_Level_B,
       DO_178C_Level_C, DO_178C_Level_D);
@@ -28,6 +28,10 @@ package Adalang_Analyzer.Config is
      (others => Disabled);
 
    Active_Preset : Preset_Kind := No_Preset;
+   Selected_Profiles : array (Rules.Selectable_Profile) of Boolean :=
+     (others => False);
+   --  The profiles --profile selected, when Active_Preset is
+   --  Profile_Preset.
    Active_Assurance_Profile : Assurance_Profile := No_Assurance_Profile;
    Verification_Mode : Boolean := False;
    --  Enables the bounded CFG/fixed-point verifier. This is intentionally

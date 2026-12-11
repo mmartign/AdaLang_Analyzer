@@ -27,6 +27,27 @@ package body Adalang_Analyzer.Rules is
       end case;
    end Severity_Name;
 
+   function Profile_Of (Rule : Rule_Kind) return Check_Profile is
+   begin
+      for Listed of Bug_Risk_Rules loop
+         if Listed = Rule then
+            return Bug_Risk_Profile;
+         end if;
+      end loop;
+      for Listed of Style_Rules loop
+         if Listed = Rule then
+            return Style_Profile;
+         end if;
+      end loop;
+      return No_Profile;
+   end Profile_Of;
+
+   function Profile_Name (Profile : Check_Profile) return String is
+     (case Profile is
+         when Bug_Risk_Profile => "bug-risk",
+         when Style_Profile    => "style",
+         when No_Profile       => "");
+
    function Lookup_Rule_Kind
      (Name : String; Found : out Boolean) return Rule_Kind
    is

@@ -102,6 +102,14 @@ package body Adalang_Analyzer.Config is
          when Verification_Preset => return "verify";
          when Automotive_Preset   => return "automotive";
          when DO_178C_Preset      => return "do178c";
+         when Profile_Preset      =>
+            return
+              (if Selected_Profiles (Rules.Bug_Risk_Profile)
+                 and then Selected_Profiles (Rules.Style_Profile)
+               then "bug-risk,style"
+               elsif Selected_Profiles (Rules.Bug_Risk_Profile)
+               then "bug-risk"
+               else "style");
       end case;
    end Preset_Name;
 
