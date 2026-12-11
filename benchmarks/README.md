@@ -146,7 +146,7 @@ preconditions in CoAP-SPARK, `Fits_Into (Val, 16)` of a 16-bit value given
 to a 16-bit field (`coap_spark/RESULTS_2026-12-11.md`). It reports no
 definite error on a check GNATprove proves. `benchmarks/gnatprove_gap_ledger.py` regenerates
 the ledger from the lanes' results. How the figure got to 12,374, release
-by release, is in `CHANGELOG.md` (1.8.1 to 1.18.1), with the analyzer faults
+by release, is in `CHANGELOG.md` (1.8.1 to 1.19.0), with the analyzer faults
 that the work turned up on the way (`FP-104`, `FP-106` to `FP-122`,
 `FP-124` to `FP-131`, `FP-133` to `FP-144`).
 
