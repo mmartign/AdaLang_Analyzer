@@ -20,4 +20,9 @@ package body Adalang_Analyzer.Solver_Spawn is
          Err_To_Out => True);
    end Spawn;
 
+   procedure Without_Broken_Pipe_Signal is
+   begin
+      Write;
+   end Without_Broken_Pipe_Signal;
+
 end Adalang_Analyzer.Solver_Spawn;

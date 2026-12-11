@@ -26,4 +26,13 @@ package Adalang_Analyzer.Solver_Spawn is
    --  and exited, and then Return_Code is its exit status; a program that a
    --  signal ended is not a success.
 
+   generic
+      with procedure Write;
+   procedure Without_Broken_Pipe_Signal;
+   --  Calls Write, which writes to a pipe whose reader may have ended (a
+   --  solver kept running, see Solver_Processes), with the signal such a
+   --  write raises on macOS and Linux, SIGPIPE, ignored: the write fails
+   --  instead of ending the analyzer. On Windows, which has no such signal,
+   --  it calls Write.
+
 end Adalang_Analyzer.Solver_Spawn;

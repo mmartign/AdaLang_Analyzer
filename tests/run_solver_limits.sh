@@ -9,10 +9,13 @@ set -eu
 #      and, with --verify, the solver runs and those the time limit stopped
 #      (solverStatistics);
 #   3. the solvers get exactly the command lines the limit calls for: by
-#      default those of releases before the step limit, with steps a resource
-#      limit (Z3 rlimit, CVC5 --rlimit-per) and the safety time stop, and a
-#      quarter of either in the passes over the instances of a generic unit,
-#      besides the query that checks they answer (10 s, no steps);
+#      default the time limit, with steps a resource limit (Z3 rlimit, CVC5
+#      --rlimit-per) and the safety time stop, and a quarter of either in
+#      the passes over the instances of a generic unit, besides the query
+#      that checks they answer (10 s, no steps), which a solver started for
+#      it alone answers; the others go to one solver process per set of
+#      options, kept running (Z3 -in, CVC5 --tlimit-per), or, where those
+#      processes fail, each to a solver of its own, as before;
 #   4. on the fixtures, a step budget gives the statuses the time limit gives;
 #   5. solvers beside the executable, as a release archive holds them, come
 #      before those on PATH;
@@ -109,21 +112,38 @@ case $(uname -s) in
 esac
 
 if [ "$wrap_solvers" = yes ]; then
+#  Each wrapper logs its command line, the input file as FILE, and copies
+#  every query it is given to queries.log: from the file, or, for a solver
+#  kept running, from its standard input as the solver reads it.
 for name in z3 cvc5; do
    eval "real=\$$name"
    cat >"$work/$name" <<EOF
 #!/bin/sh
 for a; do last=\$a; done
-args=\$(printf '%s ' "\$@" | sed "s#\$last #FILE#")
-echo "$name \$args" >>"$work/calls.log"
-exec "$real" "\$@"
+if [ -f "\$last" ]; then
+   args=\$(printf '%s ' "\$@" | sed "s#\$last #FILE#")
+   echo "$name \$args" >>"$work/calls.log"
+   cat "\$last" >>"$work/queries.log"
+   exec "$real" "\$@"
+fi
+echo "$name \$*" >>"$work/calls.log"
+tee -a "$work/queries.log" | "$real" "\$@"
 EOF
    chmod +x "$work/$name"
+   #  A solver that answers only a query in a file, as one would where a
+   #  process cannot be kept running.
+   cat >"$work/$name-file-only" <<EOF
+#!/bin/sh
+for a; do last=\$a; done
+[ -f "\$last" ] || exit 1
+exec "$work/$name" "\$@"
+EOF
+   chmod +x "$work/$name-file-only"
 done
 
 calls() {
-   rm -f "$work/calls.log"
-   ADALANG_Z3="$work/z3" ADALANG_CVC5="$work/cvc5" \
+   rm -f "$work/calls.log" "$work/queries.log"
+   ADALANG_Z3="$work/z3${suffix:-}" ADALANG_CVC5="$work/cvc5${suffix:-}" \
      "$analyzer" --no-config --verify --format=json "$@" \
      >"$work/calls.json" 2>/dev/null || true
    sort -u "$work/calls.log"
@@ -146,31 +166,56 @@ check_calls="cvc5 --lang=smt2 --tlimit=10000 FILE
 z3 -smt2 -t:10000 FILE"
 
 expect_calls "$check_calls
-cvc5 --lang=smt2 --tlimit=2000 FILE
-z3 -smt2 -t:2000 FILE" "$fixture"
+cvc5 --lang=smt2 --tlimit-per=2000
+z3 -in -smt2 -t:2000" "$fixture"
 
 expect_calls "$check_calls
-cvc5 --lang=smt2 --tlimit=6000 --rlimit-per=1200000 FILE
-z3 -smt2 -t:6000 rlimit=21000000 FILE" --solver-steps=3000 "$fixture"
+cvc5 --lang=smt2 --tlimit-per=6000 --rlimit-per=1200000
+z3 -in -smt2 -t:6000 rlimit=21000000" --solver-steps=3000 "$fixture"
 
 expect_calls "$check_calls
-cvc5 --lang=smt2 --tlimit=2000 FILE
-cvc5 --lang=smt2 --tlimit=500 FILE
-z3 -smt2 -t:2000 FILE" "$generic_spec" "$generic_body"
+cvc5 --lang=smt2 --tlimit-per=2000
+cvc5 --lang=smt2 --tlimit-per=500
+z3 -in -smt2 -t:2000" "$generic_spec" "$generic_body"
 
 expect_calls "$check_calls
-cvc5 --lang=smt2 --tlimit=6000 --rlimit-per=1200000 FILE
-cvc5 --lang=smt2 --tlimit=1500 --rlimit-per=300000 FILE
-z3 -smt2 -t:6000 rlimit=21000000 FILE" --solver-steps=3000 \
+cvc5 --lang=smt2 --tlimit-per=6000 --rlimit-per=1200000
+cvc5 --lang=smt2 --tlimit-per=1500 --rlimit-per=300000
+z3 -in -smt2 -t:6000 rlimit=21000000" --solver-steps=3000 \
   "$generic_spec" "$generic_body"
 
-#  The check is not a run of the statistics: the solvers were started
-#  twice more than the report counts.
+#  The check is not a run of the statistics: the solvers were given two
+#  queries more than the report counts.
+queries() {
+   grep -c '(check-sat)' "$work/queries.log" | tr -d ' '
+}
 calls "$fixture" >/dev/null
-started=$(wc -l <"$work/calls.log" | tr -d ' ')
+given=$(queries)
 counted=$(json_field "$work/calls.json" solverStatistics.runs)
-[ "$started" -eq $((counted + 2)) ] ||
-  fail "the solvers were started $started times, the report counts $counted runs"
+[ "$given" -eq $((counted + 2)) ] ||
+  fail "the solvers were given $given queries, the report counts $counted runs"
+cp "$work/calls.json" "$work/kept.json"
+
+#  Where no solver process can be kept running, each query is given to a
+#  solver of its own, with the command lines of releases before, and the
+#  run settles what it settles with processes kept running.
+suffix=-file-only
+expect_calls "$check_calls
+cvc5 --lang=smt2 --tlimit=2000 FILE
+z3 -smt2 -t:2000 FILE" "$fixture"
+given=$(queries)
+counted=$(json_field "$work/calls.json" solverStatistics.runs)
+[ "$given" -eq $((counted + 2)) ] ||
+  fail "file only: the solvers were given $given queries, the report counts $counted runs"
+python3 -c 'import json, sys
+def statuses(name):
+    r = json.load(open(name))
+    return sorted((o["kind"], o["line"], o["column"], o["status"], o["method"])
+                  for o in r["proofObligations"])
+sys.exit(statuses(sys.argv[1]) != statuses(sys.argv[2]))' \
+  "$work/kept.json" "$work/calls.json" ||
+  fail "solvers started for each query settle other obligations than solvers kept running"
+suffix=
 else
 echo "solver limits: command lines not checked (Windows does not start a shell script as a solver)"
 "$analyzer" --no-config --verify --format=json --solver-steps=3000 \

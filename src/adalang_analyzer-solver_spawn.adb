@@ -7,6 +7,7 @@
 with Interfaces.C;         use Interfaces.C;
 with Interfaces.C.Strings; use Interfaces.C.Strings;
 with System;
+with System.Storage_Elements;
 
 --  The body on macOS and Linux: posix_spawn, which starts the program
 --  without copying the analyzer first. The output file is opened here and
@@ -60,6 +61,18 @@ package body Adalang_Analyzer.Solver_Spawn is
      with Import, Convention => C, External_Name => "environ";
 
    EINTR : constant := 4;  --  The same on macOS and Linux
+
+   --  signal(2). Its handlers SIG_IGN, 1, and SIG_ERR, all bits set, and the
+   --  number of SIGPIPE, 13, are the same on macOS and Linux.
+   function Set_Signal
+     (Signal  : int;
+      Handler : System.Address) return System.Address
+     with Import, Convention => C, External_Name => "signal";
+
+   SIGPIPE : constant := 13;
+   SIG_IGN : constant System.Address := System'To_Address (1);
+   SIG_ERR : constant System.Address :=
+     System'To_Address (System.Storage_Elements.Integer_Address'Last);
 
    procedure Spawn
      (Program     : String;
@@ -130,5 +143,25 @@ package body Adalang_Analyzer.Solver_Spawn is
          Free (Item);
       end loop;
    end Spawn;
+
+   procedure Without_Broken_Pipe_Signal is
+      Previous : constant System.Address := Set_Signal (SIGPIPE, SIG_IGN);
+
+      procedure Restore is
+         use type System.Address;
+         Ignored : System.Address;
+      begin
+         if Previous /= SIG_ERR then
+            Ignored := Set_Signal (SIGPIPE, Previous);
+         end if;
+      end Restore;
+   begin
+      Write;
+      Restore;
+   exception
+      when others =>
+         Restore;
+         raise;
+   end Without_Broken_Pipe_Signal;
 
 end Adalang_Analyzer.Solver_Spawn;

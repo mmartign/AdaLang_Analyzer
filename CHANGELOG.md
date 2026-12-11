@@ -17,6 +17,19 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   GNATcoll 70 s -> 45 s, libkeccak 490 s -> 362 s); every report is
   identical. Windows, which has no `posix_spawn` and where
   `GNAT.OS_Lib.Spawn` does not fork, keeps `GNAT.OS_Lib.Spawn`.
+- `--verify` keeps a process of each solver running and sends it the
+  queries one after another, with a `(reset)` between two of them
+  (`Adalang_Analyzer.Solver_Processes`), instead of starting a solver for
+  each query. Z3 and CVC5 count the time and step limits of each query
+  from that query's start (CVC5 gets `--tlimit-per` instead of
+  `--tlimit`), so the answers do not change. A process is started afresh
+  after 1,000 answers, or when it gives no answer within three times the
+  time limit and 10 s more; a solver whose process stops before its first
+  answer runs once per query, as before. On the ten corpora, `--verify`
+  takes 971 s, against 1,233 s with `posix_spawn` alone and 1,552 s in
+  1.19.0 (AWS 73 s -> 40 s, libkeccak 362 s -> 218 s, GNATcoll 45 s ->
+  24 s); every report is identical and the solvers run as many times.
+  Windows keeps the processes too; there the change was not measured.
 
 ## [1.19.0] - 2026-12-11
 
