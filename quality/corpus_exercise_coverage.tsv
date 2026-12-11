@@ -7,7 +7,7 @@ No_Exit	no	-	0	0	0
 No_Label	yes	automotive	2	0	0
 No_Pragma	no	-	0	0	0
 No_Access_To_Subp_Def	yes	automotive,spark,verify	10	416	69
-No_Unchecked_Conversion	yes	automotive,spark,verify	10	125	27
+No_Unchecked_Conversion	yes	automotive,spark,verify	10	130	30
 No_Unchecked_Access	yes	automotive,spark,verify	10	120	21
 Floating_Equality	yes	automotive,spark,verify	10	116	10
 Magic_Number	yes	automotive	2	1562	166
@@ -18,7 +18,7 @@ Overwritten_Assignment	yes	automotive,recommended,spark,verify	10	4	2
 Shadowed_Declaration	yes	automotive	2	486	60
 Unreachable_Case_Alternative	yes	automotive,recommended	4	0	0
 Overlapping_Case_Ranges	yes	automotive,recommended	4	0	0
-Infinite_Loop	yes	automotive,recommended,spark,verify	10	31	14
+Infinite_Loop	yes	automotive,recommended,spark,verify	10	20	8
 Duplicate_Boolean_Operand	yes	recommended	4	0	0
 Redundant_Abs	no	-	0	0	0
 Redundant_Unary_Minus	no	-	0	0	0
@@ -118,7 +118,7 @@ Library_Level_Initialization	yes	automotive	2	35	18
 Generic_Instantiation_Limit	yes	automotive	2	2	2
 Dependency_Limit	yes	automotive	2	4	4
 Naming_Convention	yes	automotive	2	3033	188
-No_Compiler_Extensions	yes	automotive	2	279	141
+No_Compiler_Extensions	yes	automotive	2	262	130
 No_Runtime_Check_Suppression	yes	automotive	2	15	4
 Missing_Requirement_Trace	no	-	0	0	0
 Malformed_Requirement_Trace	no	-	0	0	0
