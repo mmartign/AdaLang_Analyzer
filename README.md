@@ -15,7 +15,7 @@ gaps while they are still inexpensive to fix.**
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-[Quick start](#quick-start) · [Capabilities](#one-analyzer-four-high-value-workflows) ·
+[Quick start](#quick-start) · [Capabilities](#one-analyzer-five-high-value-workflows) ·
 [Evidence](#evidence-you-can-inspect) · [Safety profiles](#4-safety-and-certification-support) ·
 [Documentation](https://mmartign.github.io/AdaLang_Analyzer/) ·
 [Commercial support](#commercial-support-from-spazio-it)
@@ -110,7 +110,7 @@ stopping delivery for existing technical debt.
 The [full flag, configuration-file, and output-format reference](https://mmartign.github.io/AdaLang_Analyzer/configuration.html)
 lives in the documentation site.
 
-## One analyzer, four high-value workflows
+## One analyzer, five high-value workflows
 
 ### 1. Daily defect detection
 
@@ -156,6 +156,33 @@ and [compliance reporting](https://mmartign.github.io/AdaLang_Analyzer/complianc
 
 These profiles support engineering and verification activities; they do not
 certify ISO 26262, MISRA, AUTOSAR, or DO-178C compliance by themselves.
+
+### 5. Legacy code and new code under different rules
+
+Ada 83 code that works is not to be rewritten for style, while new and
+changed code is to be clean. `--profile=bug-risk` enables the 67 checks of
+defects, risks and portability, `--profile=style` the 46 checks of style and
+modernization, and `--profile=bug-risk,style` both. Each source has an
+edition of Ada (83, 95, 2005, 2012 or 2022): the one its `pragma Ada_83` ..
+`pragma Ada_2022` names, else the one its project's `-gnat83` ..
+`-gnat2022` switch names, else `--ada-version`. Advice that needs a later
+edition, such as an if expression or an `overriding` indicator, is given
+only to sources of that edition. `--changed-since` with `--scope` or
+`--style-scope` keeps the findings to what a branch changed, or to the
+sources of a recent edition:
+
+```sh
+# Defects everywhere; style on the lines this branch changed and in Ada 2012 sources
+./bin/adalang_analyzer --profile=bug-risk,style --ada-version=83 \
+  --changed-since=origin/main --style-scope=ada2012,changed-lines -P app.gpr
+```
+
+For code on its way to a newer compiler, `Obsolescent_Feature` reports what
+a later edition made obsolescent (RM Annex J) and `Reserved_Word_Identifier`
+the identifiers it made reserved words. See
+[Profiles](https://mmartign.github.io/AdaLang_Analyzer/configuration.html#profiles),
+[Editions of Ada](https://mmartign.github.io/AdaLang_Analyzer/configuration.html#editions-of-ada)
+and [Reporting on what changed](https://mmartign.github.io/AdaLang_Analyzer/configuration.html#reporting-on-what-changed).
 
 ## Why teams choose AdaLang Analyzer
 
