@@ -9,7 +9,7 @@ codebases. Find defects, enforce engineering policy, and expose proof-readiness
 gaps while they are still inexpensive to fix.**
 
 [![CI](https://github.com/mmartign/AdaLang_Analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/mmartign/AdaLang_Analyzer/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.19.1-5b4ee5.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.20.0-5b4ee5.svg)](CHANGELOG.md)
 [![Checks](https://img.shields.io/badge/checks-304-0f766e.svg)](https://mmartign.github.io/AdaLang_Analyzer/checks.html)
 [![Docs](https://img.shields.io/badge/docs-site-1f6feb.svg)](https://mmartign.github.io/AdaLang_Analyzer/)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
@@ -106,6 +106,14 @@ The process exits unsuccessfully for new violations or invalid input. Findings
 matched by a reviewed baseline remain visible in structured reports but do not
 fail the run, allowing teams to adopt the analyzer incrementally instead of
 stopping delivery for existing technical debt.
+
+Analyze a large project in several processes, with the report one process
+gives
+([how](https://mmartign.github.io/AdaLang_Analyzer/configuration.html#analyzing-in-several-processes)):
+
+```sh
+alr exec -- ./bin/adalang_analyzer --verify -P my_project.gpr --jobs=8
+```
 
 The [full flag, configuration-file, and output-format reference](https://mmartign.github.io/AdaLang_Analyzer/configuration.html)
 lives in the documentation site.

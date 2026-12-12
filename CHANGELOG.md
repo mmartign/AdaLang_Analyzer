@@ -5,7 +5,21 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.20.0] - 2026-12-12
+
+The analysis of a run in several processes, `--jobs=<n>`, with the report
+of a single process; and the line checks report with the text of their
+line, so that a comment can suppress their findings.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-12), no obligation changes its status and no finding is added or
+gone, so the gap ledger stays at 12,374 of the 15,043 checks GNATprove
+proves (82.3%). One obligation of AWS words its `imprecisionSource`
+without " (memoized)", and the 826 `Long_Line` findings of the GNATcheck
+lanes change their fingerprints: a baseline that holds findings of the
+line checks must be written again. In one process, `--verify` takes as
+long as with 1.19.1 (917 s on the ten corpora on macOS); with
+`--jobs=8`, 406 s. Windows was not timed.
 
 ### Added
 
