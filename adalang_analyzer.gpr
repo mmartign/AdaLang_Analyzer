@@ -12,13 +12,18 @@ project AdaLang_Analyzer is
 
    --  A solver starts by posix_spawn on macOS and Linux, and by
    --  GNAT.OS_Lib.Spawn on Windows, which has no posix_spawn (see
-   --  Adalang_Analyzer.Solver_Spawn).
+   --  Adalang_Analyzer.Solver_Spawn). Whether a process runs is asked of
+   --  getppid and kill on macOS and Linux, and of a process handle on
+   --  Windows (see Adalang_Analyzer.Processes).
    case Adalang_Analyzer_Config.Alire_Host_OS is
       when "windows" =>
-         for Excluded_Source_Files use ("adalang_analyzer-solver_spawn.adb");
+         for Excluded_Source_Files use
+           ("adalang_analyzer-solver_spawn.adb",
+            "adalang_analyzer-processes.adb");
       when others =>
          for Excluded_Source_Files use
-           ("adalang_analyzer-solver_spawn__windows.adb");
+           ("adalang_analyzer-solver_spawn__windows.adb",
+            "adalang_analyzer-processes__windows.adb");
    end case;
 
    package Naming is
@@ -26,6 +31,8 @@ project AdaLang_Analyzer is
          when "windows" =>
             for Body ("Adalang_Analyzer.Solver_Spawn") use
               "adalang_analyzer-solver_spawn__windows.adb";
+            for Body ("Adalang_Analyzer.Processes") use
+              "adalang_analyzer-processes__windows.adb";
          when others =>
             null;
       end case;

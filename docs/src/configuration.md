@@ -684,6 +684,14 @@ temporary files (`TMPDIR`, `TMP` or `TEMP`, else `/tmp`), which the run
 removes at the end. With `--verify`, each process asks one solver at a
 time, so no more than `<n>` solver queries run at once.
 
+A run that is killed does not leave its copies running: each one checks,
+before each source and before each solver query, that the run that
+started it still runs, and when it does not, the copy removes the
+directory of the records and ends, and its solvers end with it. A run
+interrupted together with its copies (Ctrl-C in a terminal) leaves the
+directory behind; the next run with `--jobs` removes the directories of
+runs that no longer run.
+
 `--verify` on the benchmark corpora, on macOS with 14 processors (run of
 2026-12-12; every report identical):
 

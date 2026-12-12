@@ -29,6 +29,11 @@ with Adalang_Analyzer.Project_Files;
 --  of one proof obligation that contradict each other), the run analyzes
 --  itself, in its place. The passes over the whole program (generic
 --  instances, cycles, clones) then run in the run itself, as before.
+--
+--  A run that is killed leaves its workers to themselves: they end at the
+--  next source or solver query (Leave_If_Orphaned). A run that is
+--  interrupted with its workers (Ctrl-C) leaves its directory: the next
+--  run with --jobs deletes it.
 package Adalang_Analyzer.Jobs is
 
    Worker_Option : constant String := "--jobs-worker=";
@@ -57,7 +62,16 @@ package Adalang_Analyzer.Jobs is
       Ctx       : Libadalang.Analysis.Analysis_Context;
       Process   : File_Processor);
    --  In a worker: takes the sources not yet taken, analyzes each with
-   --  Process, and writes its record.
+   --  Process, and writes its record. Before it takes one, it calls
+   --  Leave_If_Orphaned.
+
+   procedure Leave_If_Orphaned;
+   --  In a worker, once the run that started it has ended (killed, or
+   --  ended by an error): deletes the directory of the run, as far as it
+   --  can, and ends the process, whose records no one would read. Its
+   --  solvers end with it. Called before each source and before each
+   --  solver query of a source, so that a worker does not go on with the
+   --  sources left. Elsewhere it does nothing.
 
    procedure Finish
      (Files   : Project_Files.File_Name_Vectors.Vector;

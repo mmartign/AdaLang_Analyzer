@@ -12,6 +12,8 @@ set -eu
 analyzer_rel=${ANALYZER:-./bin/adalang_analyzer}
 analyzer=$(cd "$(dirname "$analyzer_rel")" && pwd)/$(basename "$analyzer_rel")
 work=$(mktemp -d "${TMPDIR:-/tmp}/adalang-jobs.XXXXXX")
+#  As the analyzer names it to its workers (pgrep finds them by it).
+work=$(cd "$work" && pwd -P)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
 sources='tests/invalid_syntax.adb tests/bug_findings.adb
@@ -142,5 +144,66 @@ done
    -checks="$checks" $absolute >/dev/null 2>&1) || true
 [ -z "$(ls -A "$work/cwd")" ] || fail "--jobs wrote to the current directory"
 [ -z "$(ls -A "$work/tmp")" ] || fail "--jobs left its records behind"
+
+#  A run deletes the directories that runs which ended left (interrupted
+#  with their workers, or killed): that of a process that no longer runs
+#  (no system gives 99999999 to a process), not that of one that runs (this
+#  shell; on Windows its own id), nor what is not the directory of a run.
+mkdir "$work/stale"
+mkdir "$work/stale/adalang-jobs-99999999-1" "$work/stale/adalang-jobs-notes"
+: >"$work/stale/adalang-jobs-99999999-1/record-1"
+case $(uname -s) in
+   MINGW* | MSYS* | CYGWIN*)
+      live=$(cat "/proc/$$/winpid" 2>/dev/null || true) ;;
+   *) live=$$ ;;
+esac
+[ -z "$live" ] || mkdir "$work/stale/adalang-jobs-$live-1"
+# shellcheck disable=SC2086
+TMPDIR="$work/stale" "$analyzer" --jobs=2 -checks="$checks" $sources \
+   >/dev/null 2>&1 || true
+[ ! -e "$work/stale/adalang-jobs-99999999-1" ] \
+   || fail "--jobs left the directory of a run that ended"
+[ -z "$live" ] || [ -d "$work/stale/adalang-jobs-$live-1" ] \
+   || fail "--jobs deleted the directory of a process that runs"
+[ -d "$work/stale/adalang-jobs-notes" ] \
+   || fail "--jobs deleted a directory that is not a run's"
+
+#  Workers whose run is killed end at the next source, delete the directory
+#  of the run and leave nothing behind. The run is killed as soon as its
+#  workers start, while they still build their summaries of the many
+#  sources. (Not on Windows, where this shell cannot name the workers.)
+case $(uname -s) in
+   MINGW* | MSYS* | CYGWIN*) killed_test=no ;;
+   *) killed_test=$(command -v pgrep >/dev/null 2>&1 && echo yes || echo no) ;;
+esac
+if [ "$killed_test" = yes ]; then
+   mkdir "$work/killed"
+   # shellcheck disable=SC2046
+   TMPDIR="$work/killed" "$analyzer" --jobs=2 --verify -q \
+      $(ls tests/verification_*.adb) >/dev/null 2>&1 &
+   run=$!
+   waited=0
+   until pgrep -f "jobs-worker=$work/killed" >/dev/null 2>&1; do
+      waited=$((waited + 1))
+      if [ "$waited" -gt 600 ]; then
+         kill -9 "$run" 2>/dev/null || true
+         fail "--jobs=2 started no worker"
+      fi
+      sleep 0.1
+   done
+   kill -9 "$run"
+   wait "$run" 2>/dev/null || true
+   waited=0
+   while pgrep -f "jobs-worker=$work/killed" >/dev/null 2>&1; do
+      waited=$((waited + 1))
+      if [ "$waited" -gt 60 ]; then
+         pkill -9 -f "jobs-worker=$work/killed" || true
+         fail "the workers of a killed run went on"
+      fi
+      sleep 1
+   done
+   [ -z "$(ls -A "$work/killed")" ] \
+      || fail "the workers of a killed run left $(ls "$work/killed")"
+fi
 
 echo "jobs tests passed"

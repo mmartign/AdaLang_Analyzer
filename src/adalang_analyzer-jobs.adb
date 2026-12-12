@@ -6,6 +6,7 @@
 
 with Ada.Command_Line;
 with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Exceptions;
@@ -18,6 +19,7 @@ with GNAT.OS_Lib;
 
 with Adalang_Analyzer.Config;
 with Adalang_Analyzer.Job_Records;
+with Adalang_Analyzer.Processes;
 with Adalang_Analyzer.Proof_Obligations;
 with Adalang_Analyzer.Report;
 with Adalang_Analyzer.VC_Prover;
@@ -36,8 +38,17 @@ package body Adalang_Analyzer.Jobs is
    package Index_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Positive);
 
-   Run_Directory : Unbounded_String;
-   Workers       : Pid_Vectors.Vector;
+   package Name_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Index_Type => Positive, Element_Type => String);
+
+   Run_Directory    : Unbounded_String;
+   Workers          : Pid_Vectors.Vector;
+   Worker_Directory : Unbounded_String;
+   --  In a worker: the directory of the run that started it.
+
+   Directory_Prefix : constant String := "adalang-jobs-";
+   --  The name of the directory of a run: the prefix, the id of the
+   --  process of the run, "-" and a number.
 
    function Image (Value : Natural) return String is
      (Ada.Strings.Fixed.Trim (Natural'Image (Value), Ada.Strings.Left));
@@ -107,6 +118,79 @@ package body Adalang_Analyzer.Jobs is
       end if;
    end Temporary_Root;
 
+   function Own_Id return Integer is
+     (GNAT.OS_Lib.Pid_To_Integer (GNAT.OS_Lib.Current_Process_Id));
+
+   --  The id of the process whose run made the directory of simple name
+   --  Name, or 0 when Name is not the name of such a directory.
+   function Owner (Name : String) return Integer is
+      Rest : constant String :=
+        (if Name'Length > Directory_Prefix'Length
+           and then Name (Name'First ..
+                          Name'First + Directory_Prefix'Length - 1) =
+                    Directory_Prefix
+         then Name (Name'First + Directory_Prefix'Length .. Name'Last)
+         else "");
+      Dash : constant Natural := Ada.Strings.Fixed.Index (Rest, "-");
+   begin
+      if Dash <= Rest'First or else Dash = Rest'Last then
+         return 0;
+      end if;
+      for C of Rest loop
+         if C not in '0' .. '9' | '-' then
+            return 0;
+         end if;
+      end loop;
+      return Integer'Value (Rest (Rest'First .. Dash - 1));
+   exception
+      when others =>
+         return 0;
+   end Owner;
+
+   --  Deletes the directories in Root of runs that ended without deleting
+   --  their own: a run that was interrupted (Ctrl-C ends the run and its
+   --  workers at once) or killed. The directory of a run that may still
+   --  run is left alone, as is one this process may not delete. One of
+   --  this process's id is an earlier process's: this one has made none.
+   procedure Remove_Stale (Root : String) is
+      Search : Ada.Directories.Search_Type;
+      Item   : Ada.Directories.Directory_Entry_Type;
+      Stale  : Name_Vectors.Vector;
+   begin
+      Ada.Directories.Start_Search
+        (Search, Root, Directory_Prefix & "*",
+         (Ada.Directories.Directory => True, others => False));
+      while Ada.Directories.More_Entries (Search) loop
+         Ada.Directories.Get_Next_Entry (Search, Item);
+         declare
+            Pid : constant Integer :=
+              Owner (Ada.Directories.Simple_Name (Item));
+         begin
+            if Pid > 0
+              and then (Pid = Own_Id or else not Processes.Running (Pid))
+            then
+               Stale.Append (Ada.Directories.Full_Name (Item));
+            end if;
+         end;
+      end loop;
+      Ada.Directories.End_Search (Search);
+      for Directory of Stale loop
+         begin
+            Ada.Directories.Delete_Tree (Directory);
+         exception
+            when others =>
+               Config.Log_Verbose
+                 ("--jobs: could not remove " & Directory &
+                  ", left by a run that ended");
+         end;
+      end loop;
+   exception
+      when others =>
+         Config.Log_Verbose
+           ("--jobs: could not look in " & Root &
+            " for directories left by runs that ended");
+   end Remove_Stale;
+
    --  A new directory for the run, or "" when none could be made. Its name
    --  holds the id of the process; one left by an earlier process of the
    --  same id is passed over. A directory that is not this run's is never
@@ -115,16 +199,14 @@ package body Adalang_Analyzer.Jobs is
    function New_Directory return String is
       Root : constant String := Temporary_Root;
       Id   : constant String :=
-        Ada.Strings.Fixed.Trim
-          (GNAT.OS_Lib.Pid_To_Integer
-             (GNAT.OS_Lib.Current_Process_Id)'Image,
-           Ada.Strings.Both);
+        Ada.Strings.Fixed.Trim (Own_Id'Image, Ada.Strings.Both);
    begin
+      Remove_Stale (Root);
       for Attempt in 1 .. 100 loop
          declare
             Directory : constant String :=
               GNAT.OS_Lib.Normalize_Pathname
-                ("adalang-jobs-" & Id & "-" &
+                (Directory_Prefix & Id & "-" &
                  Ada.Strings.Fixed.Trim (Attempt'Image, Ada.Strings.Both),
                  Root);
          begin
@@ -268,13 +350,35 @@ package body Adalang_Analyzer.Jobs is
       return True;
    end Claim;
 
+   procedure Leave_If_Orphaned is
+   begin
+      if Length (Worker_Directory) > 0 and then Processes.Parent_Ended then
+         begin
+            Ada.Directories.Delete_Tree (To_String (Worker_Directory));
+         exception
+            when others =>
+               --  Another worker deletes it, or Windows keeps the log this
+               --  one writes: the next run deletes what is left. The line
+               --  goes to the log of this worker.
+               Config.Log_Verbose
+                 ("--jobs: could not remove " & To_String (Worker_Directory) &
+                  " after its run ended");
+         end;
+         GNAT.OS_Lib.OS_Exit (1);
+      end if;
+   end Leave_If_Orphaned;
+
    procedure Work
      (Directory : String;
       Files     : Project_Files.File_Name_Vectors.Vector;
       Ctx       : Libadalang.Analysis.Analysis_Context;
       Process   : File_Processor) is
    begin
+      Worker_Directory := To_Unbounded_String (Directory);
+      Processes.Watch_Parent
+        (Owner (Ada.Directories.Simple_Name (Directory)));
       for Index of Claim_Order (Files) loop
+         Leave_If_Orphaned;
          if Claim (Directory, Index) then
             Records.Clear;
             Records.Recording := True;

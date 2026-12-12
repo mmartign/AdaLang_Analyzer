@@ -33,8 +33,15 @@ long as with 1.19.1 (917 s on the ten corpora on macOS); with
   every preset, every report is identical. `--verify` takes 406 s on the
   ten corpora with `--jobs=8` instead of 935 s on macOS (CoAP-SPARK
   509 s -> 124 s, AWS 41 s -> 15 s, GNATcoll 24 s -> 8 s); memory is
-  about `<n>` + 1 times that of one process. See "Analyzing in several
-  processes" in the configuration reference.
+  about `<n>` + 1 times that of one process. A run that is killed does
+  not leave its workers running: before each source and each solver
+  query, a worker checks that its run still runs (`getppid` on macOS and
+  Linux, a handle of the process on Windows; `Adalang_Analyzer.Processes`),
+  and once it does not, it removes the directory of the records and ends,
+  and its solvers end with it; a run also removes the directories that
+  runs which no longer run left, as a run interrupted with its workers
+  (Ctrl-C) does. See "Analyzing in several processes" in the
+  configuration reference.
 
 ### Fixed
 
