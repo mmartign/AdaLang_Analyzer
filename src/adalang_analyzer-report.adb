@@ -12,7 +12,6 @@ with Ada.Containers.Vectors;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
-with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Interfaces;
 
@@ -1637,5 +1636,21 @@ package body Adalang_Analyzer.Report is
          Explanation => Explanation,
          Evidence    => Evidence);
    end Report_Line_Violation;
+
+   procedure Report_Scanned_Line (Item : Scanned_Line_Finding) is
+   begin
+      Report_Finding
+        ((Filename     => Item.Filename,
+          Line_Number  => Item.Line_Number,
+          Column       => Item.Column,
+          Caret_Width  => Item.Caret_Width,
+          Rule         => Item.Rule,
+          Message      => Item.Message,
+          Explanation  => Null_Unbounded_String,
+          Evidence     => Null_Unbounded_String,
+          Source_Text  => Item.Line,
+          Fingerprint  => Null_Unbounded_String,
+          Matches_Base => False));
+   end Report_Scanned_Line;
 
 end Adalang_Analyzer.Report;

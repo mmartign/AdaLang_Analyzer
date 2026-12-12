@@ -944,14 +944,17 @@ package body Adalang_Analyzer.CLI is
             if Rule_States (Long_Line) = Enabled
               and then Line'Length > Line_Length_Threshold
             then
-               Report_Line_Violation
-                 (Filename    => Filename,
-                  Line_Number => Line_Number,
-                  Column      => Line_Length_Threshold + 1,
-                  Caret_Width => Line'Length - Line_Length_Threshold,
-                  Rule        => Long_Line,
-                  Message     => "line length " & To_Decimal (Line'Length) &
-                    " exceeds threshold " & To_Decimal (Line_Length_Threshold));
+               Report_Scanned_Line
+                 ((Filename    => To_Unbounded_String (Filename),
+                   Line_Number => Line_Number,
+                   Line        => To_Unbounded_String (Line),
+                   Column      => Line_Length_Threshold + 1,
+                   Caret_Width => Line'Length - Line_Length_Threshold,
+                   Rule        => Long_Line,
+                   Message     => To_Unbounded_String
+                     ("line length " & To_Decimal (Line'Length) &
+                      " exceeds threshold " &
+                      To_Decimal (Line_Length_Threshold))));
             end if;
 
             if Rule_States (Trailing_Whitespace) = Enabled
@@ -963,13 +966,15 @@ package body Adalang_Analyzer.CLI is
                   Trimmed_Length : constant Natural :=
                     Ada.Strings.Fixed.Trim (Line, Ada.Strings.Right)'Length;
                begin
-                  Report_Line_Violation
-                    (Filename    => Filename,
-                     Line_Number => Line_Number,
-                     Column      => Trimmed_Length + 1,
-                     Caret_Width => Line'Length - Trimmed_Length,
-                     Rule        => Trailing_Whitespace,
-                     Message     => "line has trailing whitespace");
+                  Report_Scanned_Line
+                    ((Filename    => To_Unbounded_String (Filename),
+                      Line_Number => Line_Number,
+                      Line        => To_Unbounded_String (Line),
+                      Column      => Trimmed_Length + 1,
+                      Caret_Width => Line'Length - Trimmed_Length,
+                      Rule        => Trailing_Whitespace,
+                      Message     =>
+                        To_Unbounded_String ("line has trailing whitespace")));
                end;
             end if;
 
@@ -986,14 +991,15 @@ package body Adalang_Analyzer.CLI is
                       (Lower_Line (First .. Lower_Line'Last),
                        Ada.Strings.Both) = ""
                   then
-                     Report_Line_Violation
-                       (Filename    => Filename,
-                        Line_Number => Line_Number,
-                        Column      => Requirement_Position,
-                        Caret_Width => String'("do-178c: req")'Length,
-                        Rule        => Malformed_Requirement_Trace,
-                        Message     =>
-                          "DO-178C requirement trace has no identifier");
+                     Report_Scanned_Line
+                       ((Filename    => To_Unbounded_String (Filename),
+                         Line_Number => Line_Number,
+                         Line        => To_Unbounded_String (Line),
+                         Column      => Requirement_Position,
+                         Caret_Width => String'("do-178c: req")'Length,
+                         Rule        => Malformed_Requirement_Trace,
+                         Message     => To_Unbounded_String
+                           ("DO-178C requirement trace has no identifier")));
                   end if;
                end;
             end if;
@@ -1004,14 +1010,16 @@ package body Adalang_Analyzer.CLI is
               and then Ada.Strings.Fixed.Index
                 (Lower_Line, "rationale:") = 0
             then
-               Report_Line_Violation
-                 (Filename    => Filename,
-                  Line_Number => Line_Number,
-                  Column      => Suppression_Position,
-                  Caret_Width =>
-                    String'("adalang-analyzer: ignore")'Length,
-                  Rule        => Suppression_Without_Rationale,
-                  Message     => "rule suppression has no rationale");
+               Report_Scanned_Line
+                 ((Filename    => To_Unbounded_String (Filename),
+                   Line_Number => Line_Number,
+                   Line        => To_Unbounded_String (Line),
+                   Column      => Suppression_Position,
+                   Caret_Width =>
+                     String'("adalang-analyzer: ignore")'Length,
+                   Rule        => Suppression_Without_Rationale,
+                   Message     =>
+                     To_Unbounded_String ("rule suppression has no rationale")));
             end if;
          end;
       end loop;

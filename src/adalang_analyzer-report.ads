@@ -4,6 +4,8 @@
 --
 --  SPDX-License-Identifier: GPL-3.0-or-later
 
+with Ada.Strings.Unbounded;
+
 with Libadalang.Analysis;
 
 with Adalang_Analyzer.Job_Records;
@@ -152,5 +154,23 @@ package Adalang_Analyzer.Report is
    --  Raw source-text violation report, for checks (Long_Line,
    --  Trailing_Whitespace) that scan file text directly rather than the
    --  Libadalang AST.
+
+   type Scanned_Line_Finding is record
+      Filename    : Ada.Strings.Unbounded.Unbounded_String;
+      Line_Number : Natural := 0;
+      Line        : Ada.Strings.Unbounded.Unbounded_String;
+      --  The text of the line, as the scan read it.
+      Column      : Natural := 0;
+      Caret_Width : Natural := 0;
+      Rule        : Rules.Rule_Kind;
+      Message     : Ada.Strings.Unbounded.Unbounded_String;
+   end record;
+
+   procedure Report_Scanned_Line (Item : Scanned_Line_Finding);
+   --  Report_Line_Violation for a check that reads the source itself, one
+   --  line at a time, with the line it read. Reading the line again would
+   --  fail while the scan has the file open: GNAT does not open a file
+   --  twice. The line is the finding's source text: its excerpt, its
+   --  fingerprint, and where a suppression comment is looked for.
 
 end Adalang_Analyzer.Report;

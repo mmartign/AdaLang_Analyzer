@@ -28,6 +28,17 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   " (memoized)" when Libadalang raised the error again from its caches:
   the text depended on the sources analyzed before in the same run. On
   the ten corpora, one obligation of AWS changes its `imprecisionSource`.
+- The checks that read a source one line at a time (`Long_Line`,
+  `Trailing_Whitespace`, `Malformed_Requirement_Trace`,
+  `Suppression_Without_Rationale`) report with the text of the line. They
+  read the line again while their scan had the file open, which GNAT
+  refuses, so each of their findings had no excerpt in the text report,
+  the fingerprint of an empty line (two findings of one check and message
+  in one file had the same), and could not be suppressed by a comment
+  `adalang-analyzer: ignore <check>` on its line. Their fingerprints
+  change: a baseline written before matches none of these findings and
+  must be written again. On the ten corpora, the 826 `Long_Line` findings
+  of the GNATcheck lanes change their fingerprints, and nothing else.
 
 ## [1.19.1] - 2026-12-11
 
