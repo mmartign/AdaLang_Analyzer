@@ -6,6 +6,7 @@
 
 with Libadalang.Analysis;
 
+with Adalang_Analyzer.Job_Records;
 with Adalang_Analyzer.Rules;
 
 --  Central sink for every check: counts each violation and, unless quiet
@@ -121,6 +122,11 @@ package Adalang_Analyzer.Report is
    --  Shared by Report_Rule_Violation (AST-node checks) and
    --  Report_Line_Violation (raw source-text checks that have no single
    --  Ada_Node to anchor a report on).
+
+   procedure Report_Recorded_Finding (Item : Job_Records.Job_Entry);
+   --  Report_Violation_At given the finding a worker of --jobs recorded,
+   --  with the text of its line as the worker read it when the finding was
+   --  made.
 
    procedure Report_Rule_Violation
      (Unit    : Libadalang.Analysis.Analysis_Unit;

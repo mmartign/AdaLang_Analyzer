@@ -74,6 +74,13 @@ package Adalang_Analyzer.Config is
    --  The parameter's recorded value, or Default when none was given (or,
    --  for the numeric form, when the recorded text is not a number).
 
+   function Without_Memo_Marks (Text : String) return String;
+   --  Text without the " (memoized)" that Libadalang adds to the message of
+   --  an error it raises again from its caches. Whether a property's error
+   --  is raised afresh or from a cache depends on the sources analyzed
+   --  before in the same process: a report text that quotes the message
+   --  says the same without it, whatever came before (and with --jobs).
+
    procedure Log_Verbose (Message : String);
    --  Prints a diagnostic line when Verbose_Mode is set and Quiet_Mode isn't.
 
@@ -90,6 +97,11 @@ package Adalang_Analyzer.Config is
    --  Emits an always-visible warning for an internal analysis failure that
    --  was handled with a conservative fallback. Identical warnings are
    --  collapsed so one failing semantic property cannot flood stderr.
+
+   procedure Replay_Once (Canonical : String; Warning : Boolean);
+   --  Log_Verbose_Once (Warning False) or Report_Recoverable_Failure_Once
+   --  (Warning True) given the message as they make it canonical: how the
+   --  run gives one a worker of --jobs recorded.
 
    function Assurance_Profile_Name return String;
    --  Stable human-readable name included in structured evidence.

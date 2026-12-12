@@ -31,6 +31,7 @@ with Adalang_Analyzer.Checks.Typed_Policy;
 with Adalang_Analyzer.Config;               use Adalang_Analyzer.Config;
 with Adalang_Analyzer.Flow_Domain;          use Adalang_Analyzer.Flow_Domain;
 with Adalang_Analyzer.Flow_Eval;            use Adalang_Analyzer.Flow_Eval;
+with Adalang_Analyzer.Job_Records;
 with Adalang_Analyzer.Language_Versions;
 with Adalang_Analyzer.Proof_Obligations;
 with Adalang_Analyzer.Report;               use Adalang_Analyzer.Report;
@@ -1203,7 +1204,11 @@ package body Adalang_Analyzer.Checks is
       Exc  : Ada.Exceptions.Exception_Occurrence) is
    begin
       if Node.As_Ada_Node /= Last_Skipped_Node then
-         Skipped_Nodes := Skipped_Nodes + 1;
+         if Job_Records.Recording then
+            Job_Records.Add (Job_Records.Skipped_Node);
+         else
+            Skipped_Nodes := Skipped_Nodes + 1;
+         end if;
          Last_Skipped_Node := Node.As_Ada_Node;
       end if;
       Log_Verbose_Once

@@ -18,6 +18,7 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Strings.Unbounded.Hash;
 with Ada.Text_IO;
 
+with GNAT.MD5;
 with GNAT.OS_Lib;
 
 with Langkit_Support.Slocs;
@@ -14645,16 +14646,61 @@ package body Adalang_Analyzer.VC_Prover is
          return Solver_Unknown;
    end Run_Query;
 
-   --  The answers already obtained in this run, by query text. The CFG
-   --  fixed point evaluates a node several times, and most of its queries
-   --  come back unchanged; each one saved is one or two solver runs.
+   --  The answers already obtained in this run, by query text (by its
+   --  digest with --jobs, see Use_Query_Digests), with the solver runs that
+   --  obtained each. The CFG fixed point evaluates a node several times,
+   --  and most of its queries come back unchanged; each one saved is one or
+   --  two solver runs.
+   type Remembered_Answer is record
+      Answer     : Solver_Answer := Solver_Unknown;
+      Runs       : Natural := 0;
+      Time_Stops : Natural := 0;
+   end record;
    package Answer_Maps is new Ada.Containers.Hashed_Maps
      (Key_Type        => Unbounded_String,
-      Element_Type    => Solver_Answer,
+      Element_Type    => Remembered_Answer,
       Hash            => Ada.Strings.Unbounded.Hash,
       Equivalent_Keys => "=");
    Max_Remembered_Answers : constant := 50_000;
    Answers : array (Boolean) of Answer_Maps.Map;
+   Digest_Keys : Boolean := False;
+
+   procedure Use_Query_Digests is
+   begin
+      Digest_Keys := True;
+   end Use_Query_Digests;
+
+   --  A worker of --jobs: the run obtains the answer from the record, in
+   --  its place among the queries of the sources before.
+   procedure Record_Query
+     (Key     : Unbounded_String;
+      Negated : Boolean;
+      Item    : Remembered_Answer)
+   is
+      use Job_Records;
+   begin
+      Add
+        (Solver_Query,
+         Texts   => (Key, others => <>),
+         Numbers =>
+           (Boolean'Pos (Negated), Solver_Answer'Pos (Item.Answer),
+            Long_Long_Integer (Item.Runs), Long_Long_Integer (Item.Time_Stops),
+            others => 0));
+   end Record_Query;
+
+   procedure Remember
+     (Key     : Unbounded_String;
+      Negated : Boolean;
+      Item    : Remembered_Answer) is
+   begin
+      --  A missing solver is not an answer about the formula.
+      if Item.Answer /= Solver_Unavailable then
+         if Answers (Negated).Length >= Max_Remembered_Answers then
+            Answers (Negated).Clear;
+         end if;
+         Answers (Negated).Insert (Key, Item);
+      end if;
+   end Remember;
 
    procedure Query
      (Formula : String;
@@ -14662,23 +14708,54 @@ package body Adalang_Analyzer.VC_Prover is
       Answer  : out Solver_Answer)
    is
       Text     : constant String := Renumbered (Formula);
-      Key      : constant Unbounded_String := To_Unbounded_String (Text);
+      Key      : constant Unbounded_String :=
+        To_Unbounded_String
+          (if Digest_Keys then GNAT.MD5.Digest (Text) else Text);
       Position : constant Answer_Maps.Cursor := Answers (Negate).Find (Key);
+      Runs_Before       : constant Natural := Runs;
+      Time_Stops_Before : constant Natural := Time_Stops;
+      Item     : Remembered_Answer;
    begin
       if Answer_Maps.Has_Element (Position) then
-         Answer := Answer_Maps.Element (Position);
+         Answer := Answer_Maps.Element (Position).Answer;
+         if Job_Records.Recording then
+            Record_Query (Key, Negate, Answer_Maps.Element (Position));
+         end if;
          return;
       end if;
 
       Answer := Run_Query (Text, Negate);
-      --  A missing solver is not an answer about the formula.
-      if Answer /= Solver_Unavailable then
-         if Answers (Negate).Length >= Max_Remembered_Answers then
-            Answers (Negate).Clear;
-         end if;
-         Answers (Negate).Insert (Key, Answer);
+      Item :=
+        (Answer     => Answer,
+         Runs       => Runs - Runs_Before,
+         Time_Stops => Time_Stops - Time_Stops_Before);
+      if Job_Records.Recording then
+         Record_Query (Key, Negate, Item);
       end if;
+      Remember (Key, Negate, Item);
    end Query;
+
+   procedure Replay_Query (Item : Job_Records.Job_Entry) is
+      Negated  : constant Boolean := Item.Numbers (1) = 1;
+      Answer   : constant Remembered_Answer :=
+        (Answer     => Solver_Answer'Val (Item.Numbers (2)),
+         Runs       => Natural (Item.Numbers (3)),
+         Time_Stops => Natural (Item.Numbers (4)));
+   begin
+      if Answers (Negated).Contains (Item.Texts (1)) then
+         return;
+      end if;
+      --  What Run_Query does before it runs a solver.
+      if Solvers = Unchecked then
+         Check_Solvers;
+      end if;
+      if Solvers = Not_Answering then
+         return;
+      end if;
+      Runs := Runs + Answer.Runs;
+      Time_Stops := Time_Stops + Answer.Time_Stops;
+      Remember (Item.Texts (1), Negated, Answer);
+   end Replay_Query;
 
    --  Shared solver core for Decide/Decide_Bounds/Decide_Nonzero: each only
    --  differs in how Goal is built (a translated source condition, or a

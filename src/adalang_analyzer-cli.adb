@@ -14,6 +14,7 @@ with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with System.Multiprocessors;
 
 with GNAT.OS_Lib; use type GNAT.OS_Lib.String_Access;
 
@@ -36,6 +37,8 @@ with Adalang_Analyzer.Config;        use Adalang_Analyzer.Config;
 with Adalang_Analyzer.Config_File;   use Adalang_Analyzer.Config_File;
 with Adalang_Analyzer.Flow_Contracts;
 with Adalang_Analyzer.Flow_Interp;
+with Adalang_Analyzer.Job_Records;
+with Adalang_Analyzer.Jobs;
 with Adalang_Analyzer.Language_Versions;
 with Adalang_Analyzer.Proof_Obligations;
 with Adalang_Analyzer.Project_Files; use Adalang_Analyzer.Project_Files;
@@ -69,6 +72,11 @@ package body Adalang_Analyzer.CLI is
    Apex_Import_Option    : constant String := "--apex-import=";
    Solver_Steps_Option   : constant String := "--solver-steps=";
    Solver_Timeout_Option : constant String := "--solver-timeout=";
+   Jobs_Option           : constant String := "--jobs=";
+   Jobs_Count       : Positive := 1;
+   --  --jobs: the processes that analyze the sources.
+   Worker_Directory : Unbounded_String;
+   --  Set in a worker of --jobs (Adalang_Analyzer.Jobs).
    Gnatprove_Logs   : File_Name_Vectors.Vector;
    --  The GNATprove logs whose verdicts are set beside the obligations.
    Report_Filename  : Unbounded_String;
@@ -235,6 +243,12 @@ package body Adalang_Analyzer.CLI is
       Ada.Text_IO.Put_Line
         ("                        per query (default: 2000; with " &
          "--solver-steps, 2 per step)");
+      Ada.Text_IO.Put_Line
+        ("  --jobs=<n>, -j<n>     Analyze the sources in <n> processes " &
+         "(0 or auto: one for");
+      Ada.Text_IO.Put_Line
+        ("                        each processor); the report is the one " &
+         "of a single process");
       Ada.Text_IO.Put_Line
         ("  --automotive          Enable automotive Ada restrictions");
       Ada.Text_IO.Put_Line
@@ -824,6 +838,26 @@ package body Adalang_Analyzer.CLI is
          Invalid_Options := True;
    end Set_Generic_Threshold;
 
+   --  Parses the --jobs value: a number of processes, or 0 or auto for one
+   --  for each processor; records an invalid-option error instead of
+   --  raising.
+   procedure Set_Jobs (Text : String) is
+      Value : constant String := Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both);
+      Count : Natural;
+   begin
+      Count := (if Value = "auto" then 0 else Natural'Value (Value));
+      Jobs_Count :=
+        (if Count = 0
+         then Positive (System.Multiprocessors.Number_Of_CPUs)
+         else Count);
+   exception
+      when others =>
+         Ada.Text_IO.Put_Line
+           ("adalang-analyzer: invalid number of jobs '" & Text &
+            "' (expected 0 or more, or auto)");
+         Invalid_Options := True;
+   end Set_Jobs;
+
    --  Parses the --solver-steps value; records an invalid-option error
    --  instead of raising when Text isn't a positive integer, or is more
    --  steps than Z3's resource limit can hold.
@@ -994,28 +1028,55 @@ package body Adalang_Analyzer.CLI is
    --  with Evaluate_Node. Parse diagnostics are printed but do not stop
    --  the run; any other failure while processing this file is caught so
    --  one bad file can't abort analysis of the rest.
+   --  What the analysis of a source writes to standard error, and its
+   --  exit status: in a worker of --jobs, recorded (Job_Records).
+   procedure Put_Error (Text : String) is
+      Line : constant String := Config.Without_Memo_Marks (Text);
+   begin
+      if Job_Records.Recording then
+         Job_Records.Add
+           (Job_Records.Error_Line,
+            Texts => (Job_Records."+" (Line), others => <>));
+      else
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Line);
+      end if;
+   end Put_Error;
+
+   procedure Set_Failure is
+   begin
+      if Job_Records.Recording then
+         Job_Records.Add (Job_Records.Failure);
+      else
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+      end if;
+   end Set_Failure;
+
    procedure Process_File
      (Filename : String; Ctx : Libadalang.Analysis.Analysis_Context)
    is
       Unit : Libadalang.Analysis.Analysis_Unit;
    begin
       if not Ada.Directories.Exists (Filename) then
-         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
-                               "adalang-analyzer: File not found: " & Filename);
-         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         Put_Error ("adalang-analyzer: File not found: " & Filename);
+         Set_Failure;
          return;
       elsif Ada.Directories.Kind (Filename) /=
         Ada.Directories.Ordinary_File
       then
-         Ada.Text_IO.Put_Line
-           (Ada.Text_IO.Standard_Error,
-            "adalang-analyzer: not a regular source file: " & Filename);
-         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         Put_Error
+           ("adalang-analyzer: not a regular source file: " & Filename);
+         Set_Failure;
          return;
       end if;
 
-      Source_File_Count := Source_File_Count + 1;
-      Record_Analyzed_File (Filename);
+      if Job_Records.Recording then
+         Job_Records.Add
+           (Job_Records.Counted,
+            Texts => (Job_Records."+" (Filename), others => <>));
+      else
+         Source_File_Count := Source_File_Count + 1;
+         Record_Analyzed_File (Filename);
+      end if;
       Log_Verbose ("Parsing: " & Filename);
 
       Check_Line_Based_Rules (Filename);
@@ -1024,15 +1085,13 @@ package body Adalang_Analyzer.CLI is
 
       if Unit.Has_Diagnostics then
          for Diagnostic of Libadalang.Analysis.Diagnostics (Unit) loop
-            Ada.Text_IO.Put_Line
-              (Ada.Text_IO.Standard_Error,
-               Libadalang.Analysis.Format_GNU_Diagnostic
-                 (Unit, Diagnostic));
+            Put_Error
+              (Libadalang.Analysis.Format_GNU_Diagnostic (Unit, Diagnostic));
          end loop;
          --  A file that did not parse was not analyzed. Treating that as a
          --  successful, violation-free run would let malformed input pass a
          --  CI quality gate even though none of the AST checks ran.
-         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         Set_Failure;
       else
          Checks.Evaluate_Node (Unit, Unit.Root);
          if Verification_Mode then
@@ -1044,9 +1103,10 @@ package body Adalang_Analyzer.CLI is
 
    exception
       when Exc : others =>
-         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
-                               "Error processing " & Filename & ": " & Ada.Exceptions.Exception_Message (Exc));
-         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         Put_Error
+           ("Error processing " & Filename & ": " &
+            Ada.Exceptions.Exception_Message (Exc));
+         Set_Failure;
    end Process_File;
 
    --  The proof obligations of a source of an imported project that holds
@@ -1321,6 +1381,7 @@ package body Adalang_Analyzer.CLI is
       Current_Arg        : Natural := 1;
       Options_Ended      : Boolean := False;
       Ctx                : Libadalang.Analysis.Analysis_Context;
+      Jobs_Started       : Boolean := False;
 
       --  A preset replaces the selection of checks made before it, and does
       --  not merge with it; a preset after --verify also turns its
@@ -1699,6 +1760,31 @@ package body Adalang_Analyzer.CLI is
                   Set_Solver_Steps
                     (Arg (Arg'First + Solver_Steps_Option'Length ..
                             Arg'Last));
+               elsif Arg = "-j" or else Arg = "--jobs" then
+                  if Current_Arg = Argument_Count then
+                     Ada.Text_IO.Put_Line
+                       ("adalang-analyzer: expected argument for " & Arg);
+                     Invalid_Options := True;
+                  else
+                     Set_Jobs
+                       (File_Name_Vectors.Element (Merged_Args, Current_Arg + 1));
+                     Current_Arg := Current_Arg + 1;
+                  end if;
+               elsif Arg'Length > Jobs_Option'Length
+                 and then Ada.Strings.Fixed.Index (Arg, Jobs_Option) =
+                   Arg'First
+               then
+                  Set_Jobs (Arg (Arg'First + Jobs_Option'Length .. Arg'Last));
+               elsif Arg'Length > 2
+                 and then Arg (Arg'First .. Arg'First + 1) = "-j"
+               then
+                  Set_Jobs (Arg (Arg'First + 2 .. Arg'Last));
+               elsif Arg'Length > Jobs.Worker_Option'Length
+                 and then Ada.Strings.Fixed.Index (Arg, Jobs.Worker_Option) =
+                   Arg'First
+               then
+                  Worker_Directory := To_Unbounded_String
+                    (Arg (Arg'First + Jobs.Worker_Option'Length .. Arg'Last));
                elsif Arg'Length > Solver_Timeout_Option'Length
                  and then Ada.Strings.Fixed.Index
                    (Arg, Solver_Timeout_Option) = Arg'First
@@ -2221,6 +2307,32 @@ package body Adalang_Analyzer.CLI is
          return;
       end if;
 
+      --  --jobs: the workers start now, while this process is small, and
+      --  build their summaries while it builds its own. A worker checks that
+      --  it found the sources the run did, and analyzes nothing otherwise.
+      if Worker_Directory /= Null_Unbounded_String then
+         if not Adalang_Analyzer.Jobs.Same_Files
+           (To_String (Worker_Directory), Files_To_Process)
+         then
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+            return;
+         end if;
+         VC_Prover.Use_Query_Digests;
+      elsif Jobs_Count > 1
+        and then Natural (File_Name_Vectors.Length (Files_To_Process)) > 1
+      then
+         Adalang_Analyzer.Jobs.Start
+           (Count   =>
+              Positive'Min
+                (Jobs_Count,
+                 Natural (File_Name_Vectors.Length (Files_To_Process))),
+            Files   => Files_To_Process,
+            Started => Jobs_Started);
+         if Jobs_Started then
+            VC_Prover.Use_Query_Digests;
+         end if;
+      end if;
+
       --  Build semantic unit lookup from the complete source set.  The
       --  default Libadalang provider derives unit filenames relative to the
       --  process working directory, so a package body passed as
@@ -2335,9 +2447,19 @@ package body Adalang_Analyzer.CLI is
          To_Decimal (Adalang_Analyzer.Subprogram_Summaries.Count) &
          " subprogram summaries");
 
-      for F of Files_To_Process loop
-         Process_File (F, Ctx);
-      end loop;
+      if Worker_Directory /= Null_Unbounded_String then
+         Adalang_Analyzer.Jobs.Work
+           (To_String (Worker_Directory), Files_To_Process, Ctx,
+            Process_File'Access);
+         return;
+      elsif Jobs_Started then
+         Adalang_Analyzer.Jobs.Finish
+           (Files_To_Process, Ctx, Process_File'Access);
+      else
+         for F of Files_To_Process loop
+            Process_File (F, Ctx);
+         end loop;
+      end if;
 
       if Verification_Mode then
          for F of Imported_Generic_Files loop

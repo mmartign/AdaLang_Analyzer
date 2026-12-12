@@ -10,6 +10,7 @@ with Ada.Strings.Unbounded;
 with Libadalang.Analysis;
 
 with Adalang_Analyzer.Flow_Domain;
+with Adalang_Analyzer.Job_Records;
 
 --  A deliberately small external-prover bridge. It translates a side-effect
 --  free scalar Boolean expression plus the current abstract flow constraints
@@ -386,6 +387,19 @@ package Adalang_Analyzer.VC_Prover is
    --  limit stopped without an answer. With steps and no time stop, every
    --  answer was decided by the steps: the same solver binaries give the
    --  same answers on any host.
+
+   procedure Use_Query_Digests;
+   --  --jobs: the answers already obtained are kept by the MD5 digest of
+   --  their query, not by its text, so that a worker records a query by its
+   --  digest, and the run keeps the answers the workers obtained as it
+   --  keeps its own. While Job_Records.Recording is set, each query is
+   --  recorded, answered from what is kept or not.
+
+   procedure Replay_Query (Item : Job_Records.Job_Entry);
+   --  A query a worker of --jobs recorded, by its digest: as when the run
+   --  asks it, the solvers are checked first, and the solver runs that
+   --  obtained the answer count, unless an answer to the query is already
+   --  kept.
 
    procedure Forget_Declared_Facts;
    --  Empties the memos of the ranges of component subtypes and the sorts

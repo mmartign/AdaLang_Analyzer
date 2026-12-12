@@ -226,6 +226,66 @@ package body Adalang_Analyzer.Proof_Obligations is
       return "proof/v2/" & Hash_64 (Key);
    end Stable_Id_For;
 
+   function Merge_Of
+     (Existing_Kind   : Obligation_Kind;
+      Existing_Status : Obligation_Status;
+      Kind            : Obligation_Kind;
+      Status          : Obligation_Status;
+      Final           : Boolean) return Merge_Action
+   is
+      function Replaces
+        (Old_Status, New_Status : Obligation_Status) return Boolean
+      is
+      begin
+         case Old_Status is
+            when Unproved =>
+               return New_Status /= Unproved;
+            when Unreachable =>
+               return New_Status not in Unproved | Unreachable;
+            when Unsupported =>
+               return New_Status = Definite_Error;
+            when Proved_Safe =>
+               return New_Status in Unreachable | Unsupported;
+            when Definite_Error =>
+               return New_Status = Unreachable;
+         end case;
+      end Replaces;
+   begin
+      if Existing_Kind /= Kind then
+         return Conflicting_Kind;
+      elsif Final then
+         return Replace;
+      elsif Existing_Status = Status then
+         return Keep;
+      elsif (Existing_Status = Proved_Safe and then Status = Definite_Error)
+        or else
+          (Existing_Status = Definite_Error and then Status = Proved_Safe)
+      then
+         return Contradictory;
+      elsif Replaces (Existing_Status, Status) then
+         return Replace;
+      else
+         return Keep;
+      end if;
+   end Merge_Of;
+
+   Saved_Obligations : Obligation_Vectors.Vector;
+   Saved_Index_Of    : Index_Maps.Map;
+   Capturing         : Boolean := False;
+
+   --  Whether what Register_At, Set_Subject and Set_Position are given is
+   --  recorded for --jobs, and not registered.
+   function Recorded return Boolean is
+     (Job_Records.Recording and then not Capturing);
+
+   --  Register_At, Set_Subject and Set_Position given what they compute
+   --  from their nodes: also how the obligations a worker of --jobs
+   --  recorded are registered (Replay).
+   procedure Register_Values (Item : Obligation; Final : Boolean);
+   procedure Set_Subject_Values (Stable_Id : String; Subject : Source_Position);
+   procedure Set_Position_Values
+     (Stable_Id : String; Place : Langkit_Support.Slocs.Source_Location);
+
    procedure Register_At
      (Unit               : Libadalang.Analysis.Analysis_Unit;
       Node               : Libadalang.Analysis.Ada_Node'Class;
@@ -249,100 +309,96 @@ package body Adalang_Analyzer.Proof_Obligations is
          else Operation);
       Id             : constant String :=
         Stable_Id_For (Unit, Node, Kind, Operation_Text);
-      Existing       : constant Natural := Find (Id);
+      Filename       : constant String := Source_Of (Unit, Node);
+      Line           : constant Natural := Natural (Node.Sloc_Range.Start_Line);
+      Column         : constant Natural :=
+        Natural (Node.Sloc_Range.Start_Column);
+      Why            : constant String := Config.Without_Memo_Marks (Explanation);
+      Imprecision    : constant String :=
+        Config.Without_Memo_Marks (Imprecision_Source);
+   begin
+      if Recorded then
+         declare
+            use Job_Records;
+         begin
+            Add
+              (Job_Records.Obligation,
+               Texts   =>
+                 (+Id, +Filename, +Operation_Text, +Assumptions,
+                  +Abstract_State, +Why, +Imprecision,
+                  +Reason_Code, +Blocking_Expression, +Inline_Path,
+                  +Configuration_Id),
+               Numbers =>
+                 (Obligation_Kind'Pos (Kind), Obligation_Status'Pos (Status),
+                  Analysis_Method'Pos (Method), Long_Long_Integer (Line),
+                  Long_Long_Integer (Column), Boolean'Pos (Final)));
+         end;
+         return;
+      end if;
 
-      function Replaces
-        (Old_Status, New_Status : Obligation_Status) return Boolean
-      is
-      begin
-         case Old_Status is
-            when Unproved =>
-               return New_Status /= Unproved;
-            when Unreachable =>
-               return New_Status not in Unproved | Unreachable;
-            when Unsupported =>
-               return New_Status = Definite_Error;
-            when Proved_Safe =>
-               return New_Status in Unreachable | Unsupported;
-            when Definite_Error =>
-               return New_Status = Unreachable;
-         end case;
-      end Replaces;
+      Register_Values
+        (Create
+           (Stable_Id           => Id,
+            Kind                => Kind,
+            Status              => Status,
+            Method              => Method,
+            Filename            => Filename,
+            Line                => Line,
+            Column              => Column,
+            Operation           => Operation_Text,
+            Assumptions         => Assumptions,
+            Abstract_State      => Abstract_State,
+            Explanation         => Why,
+            Imprecision_Source  => Imprecision,
+            Reason_Code         => Reason_Code,
+            Blocking_Expression => Blocking_Expression,
+            Inline_Path         => Inline_Path,
+            Configuration_Id    => Configuration_Id),
+         Final);
+   end Register_At;
+
+   procedure Register_Values (Item : Obligation; Final : Boolean) is
+      Stable_Id : constant String := To_String (Item.Stable_Id);
+      Existing  : constant Natural := Find (Stable_Id);
    begin
       if Existing /= 0 then
          declare
-            Item : constant Obligation := Element (Existing);
+            Known  : constant Obligation := Element (Existing);
+            Action : constant Merge_Action :=
+              Merge_Of (Known.Kind, Known.Status, Item.Kind, Item.Status,
+                        Final);
          begin
-            if Item.Kind /= Kind then
+            if Action = Conflicting_Kind then
                raise Constraint_Error with
-                 "conflicting kind for proof obligation ID: " & Id;
-            elsif Final then
-               Update_Result
-                 (Stable_Id          => Id,
-                  Status             => Status,
-                  Method             => Method,
-                  Abstract_State     => Abstract_State,
-                  Explanation        => Explanation,
-                  Imprecision_Source => Imprecision_Source,
-                  Reason_Code        => Reason_Code,
-                  Blocking_Expression => Blocking_Expression,
-                  Inline_Path        => Inline_Path);
-               return;
-            elsif Item.Status = Status then
-               return;
-            elsif (Item.Status = Proved_Safe and then Status = Definite_Error)
-              or else
-                (Item.Status = Definite_Error and then Status = Proved_Safe)
-            then
+                 "conflicting kind for proof obligation ID: " & Stable_Id;
+            elsif Action = Contradictory then
                raise Constraint_Error with
-                 "contradictory proof results for obligation ID: " & Id;
-            elsif Replaces (Item.Status, Status) then
+                 "contradictory proof results for obligation ID: " &
+                 Stable_Id;
+            elsif Action = Replace then
                Update_Result
-                 (Stable_Id          => Id,
-                  Status             => Status,
-                  Method             => Method,
-                  Abstract_State     => Abstract_State,
-                  Explanation        => Explanation,
-                  Imprecision_Source => Imprecision_Source,
-                  Reason_Code        => Reason_Code,
-                  Blocking_Expression => Blocking_Expression,
-                  Inline_Path        => Inline_Path);
-               return;
-            else
-               return;
+                 (Stable_Id           => Stable_Id,
+                  Status              => Item.Status,
+                  Method              => Item.Method,
+                  Abstract_State      => To_String (Item.Abstract_State),
+                  Explanation         => To_String (Item.Explanation),
+                  Imprecision_Source  => To_String (Item.Imprecision_Source),
+                  Reason_Code         => To_String (Item.Reason_Code),
+                  Blocking_Expression => To_String (Item.Blocking_Expression),
+                  Inline_Path         => To_String (Item.Inline_Path));
             end if;
+            return;
          end;
       end if;
 
-      Register
-        (Create
-           (Stable_Id          => Id,
-            Kind               => Kind,
-            Status             => Status,
-            Method             => Method,
-            Filename           => Source_Of (Unit, Node),
-            Line               => Natural (Node.Sloc_Range.Start_Line),
-            Column             => Natural (Node.Sloc_Range.Start_Column),
-            Operation          => Operation_Text,
-            Assumptions        => Assumptions,
-            Abstract_State     => Abstract_State,
-            Explanation        => Explanation,
-            Imprecision_Source => Imprecision_Source,
-            Reason_Code        => Reason_Code,
-            Blocking_Expression => Blocking_Expression,
-            Inline_Path        => Inline_Path,
-            Configuration_Id   => Configuration_Id));
-   end Register_At;
+      Register (Item);
+   end Register_Values;
 
    procedure Reset is
    begin
       Obligations.Clear;
       Index_Of.Clear;
    end Reset;
-
-   Saved_Obligations : Obligation_Vectors.Vector;
-   Saved_Index_Of    : Index_Maps.Map;
-   Capturing         : Boolean := False;
 
    procedure Begin_Capture is
    begin
@@ -447,20 +503,46 @@ package body Adalang_Analyzer.Proof_Obligations is
       end if;
 
       declare
-         Index : constant Natural :=
-           Find (Stable_Id_For (Unit, Node, Kind, Operation));
-         Item  : Obligation;
+         Id       : constant String :=
+           Stable_Id_For (Unit, Node, Kind, Operation);
+         Filename : constant String := Subject.Unit.Get_Filename;
+         Line     : constant Natural :=
+           Natural (Subject.Sloc_Range.Start_Line);
+         Column   : constant Natural :=
+           Natural (Subject.Sloc_Range.Start_Column);
       begin
-         if Index /= 0 then
-            Item := Obligations.Element (Index);
-            Item.Subject :=
-              (Filename => To_Unbounded_String (Subject.Unit.Get_Filename),
-               Line     => Natural (Subject.Sloc_Range.Start_Line),
-               Column   => Natural (Subject.Sloc_Range.Start_Column));
-            Obligations.Replace_Element (Index, Item);
+         if Recorded then
+            declare
+               use Job_Records;
+            begin
+               Add
+                 (Obligation_Subject,
+                  Texts   => (+Id, +Filename, others => <>),
+                  Numbers =>
+                    (Long_Long_Integer (Line), Long_Long_Integer (Column),
+                     others => 0));
+            end;
+         else
+            Set_Subject_Values
+              (Id,
+               (Filename => To_Unbounded_String (Filename),
+                Line     => Line,
+                Column   => Column));
          end if;
       end;
    end Set_Subject;
+
+   procedure Set_Subject_Values (Stable_Id : String; Subject : Source_Position)
+   is
+      Index : constant Natural := Find (Stable_Id);
+      Item  : Obligation;
+   begin
+      if Index /= 0 then
+         Item := Obligations.Element (Index);
+         Item.Subject := Subject;
+         Obligations.Replace_Element (Index, Item);
+      end if;
+   end Set_Subject_Values;
 
    procedure Set_Position
      (Unit   : Libadalang.Analysis.Analysis_Unit;
@@ -468,7 +550,28 @@ package body Adalang_Analyzer.Proof_Obligations is
       Kind   : Obligation_Kind;
       Place  : Langkit_Support.Slocs.Source_Location)
    is
-      Index : constant Natural := Find (Stable_Id_For (Unit, Node, Kind));
+      Id : constant String := Stable_Id_For (Unit, Node, Kind);
+   begin
+      if Recorded then
+         declare
+            use Job_Records;
+         begin
+            Add
+              (Obligation_Position,
+               Texts   => (+Id, others => <>),
+               Numbers =>
+                 (Long_Long_Integer (Place.Line),
+                  Long_Long_Integer (Place.Column), others => 0));
+         end;
+      else
+         Set_Position_Values (Id, Place);
+      end if;
+   end Set_Position;
+
+   procedure Set_Position_Values
+     (Stable_Id : String; Place : Langkit_Support.Slocs.Source_Location)
+   is
+      Index : constant Natural := Find (Stable_Id);
       Item  : Obligation;
    begin
       if Index /= 0 then
@@ -477,6 +580,49 @@ package body Adalang_Analyzer.Proof_Obligations is
          Item.Location.Column := Natural (Place.Column);
          Obligations.Replace_Element (Index, Item);
       end if;
-   end Set_Position;
+   end Set_Position_Values;
+
+   procedure Replay (Item : Job_Records.Job_Entry) is
+      function Text (Index : Positive) return String is
+        (Job_Records.Text (Item, Index));
+   begin
+      case Item.Kind is
+         when Job_Records.Obligation =>
+            Register_Values
+              (Create
+                 (Stable_Id           => Text (1),
+                  Kind                => Obligation_Kind'Val (Item.Numbers (1)),
+                  Status              =>
+                    Obligation_Status'Val (Item.Numbers (2)),
+                  Method              => Analysis_Method'Val (Item.Numbers (3)),
+                  Filename            => Text (2),
+                  Line                => Natural (Item.Numbers (4)),
+                  Column              => Natural (Item.Numbers (5)),
+                  Operation           => Text (3),
+                  Assumptions         => Text (4),
+                  Abstract_State      => Text (5),
+                  Explanation         => Text (6),
+                  Imprecision_Source  => Text (7),
+                  Reason_Code         => Text (8),
+                  Blocking_Expression => Text (9),
+                  Inline_Path         => Text (10),
+                  Configuration_Id    => Text (11)),
+               Final => Item.Numbers (6) = 1);
+         when Job_Records.Obligation_Subject =>
+            Set_Subject_Values
+              (Text (1),
+               (Filename => Item.Texts (2),
+                Line     => Natural (Item.Numbers (1)),
+                Column   => Natural (Item.Numbers (2))));
+         when Job_Records.Obligation_Position =>
+            Set_Position_Values
+              (Text (1),
+               (Line   => Langkit_Support.Slocs.Line_Number (Item.Numbers (1)),
+                Column =>
+                  Langkit_Support.Slocs.Column_Number (Item.Numbers (2))));
+         when others =>
+            raise Program_Error with "not an entry of proof obligations";
+      end case;
+   end Replay;
 
 end Adalang_Analyzer.Proof_Obligations;

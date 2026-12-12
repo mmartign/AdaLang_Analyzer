@@ -5,6 +5,30 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `--jobs=<n>` (also `-j<n>`, `-j <n>`, `--jobs <n>`; `0` or `auto` for
+  one process for each processor) analyzes the sources in `<n>` processes
+  (`Adalang_Analyzer.Jobs`, `Adalang_Analyzer.Job_Records`). Each process
+  takes sources, the largest first, and writes down what it found; the run
+  reports those records in the order of the sources through the code a
+  single process uses, then runs the passes over the whole program itself.
+  The report is the one of a single process: on the ten corpora, with
+  every preset, every report is identical. `--verify` takes 406 s on the
+  ten corpora with `--jobs=8` instead of 935 s on macOS (CoAP-SPARK
+  509 s -> 124 s, AWS 41 s -> 15 s, GNATcoll 24 s -> 8 s); memory is
+  about `<n>` + 1 times that of one process. See "Analyzing in several
+  processes" in the configuration reference.
+
+### Fixed
+
+- A report text that quotes an error of Libadalang no longer ends in
+  " (memoized)" when Libadalang raised the error again from its caches:
+  the text depended on the sources analyzed before in the same run. On
+  the ten corpora, one obligation of AWS changes its `imprecisionSource`.
+
 ## [1.19.1] - 2026-12-11
 
 A faster `--verify`: the solvers start without forking the analyzer, and

@@ -9,6 +9,8 @@ with Ada.Strings.Unbounded;
 with Langkit_Support.Slocs;
 with Libadalang.Analysis;
 
+with Adalang_Analyzer.Job_Records;
+
 --  Data model and per-run registry for verification obligations. Obligations
 --  are deliberately separate from rule findings: a rule reports an observed
 --  condition, while an obligation records the outcome of asking whether one
@@ -170,6 +172,27 @@ package Adalang_Analyzer.Proof_Obligations is
    --  non-final recordings may already have registered a provisional
    --  result for the same obligation from an intermediate, not-yet-settled
    --  value seen earlier in the same computation.
+
+   procedure Replay (Item : Job_Records.Job_Entry);
+   --  Register_At, Set_Subject or Set_Position, as a worker of --jobs
+   --  recorded it: given the identifier, the file, the place and the
+   --  operation text they compute from their nodes. While
+   --  Job_Records.Recording is set, those three record what they are
+   --  given, and register nothing (Adalang_Analyzer.Jobs).
+
+   type Merge_Action is
+     (Add_New, Keep, Replace, Conflicting_Kind, Contradictory);
+   --  What registering an obligation of Kind and Status does to one already
+   --  registered with the same identifier: Keep it, Replace its result, or
+   --  raise Constraint_Error (Conflicting_Kind, Contradictory). Add_New is
+   --  for a caller that found none.
+
+   function Merge_Of
+     (Existing_Kind   : Obligation_Kind;
+      Existing_Status : Obligation_Status;
+      Kind            : Obligation_Kind;
+      Status          : Obligation_Status;
+      Final           : Boolean) return Merge_Action;
 
    procedure Set_Subject
      (Unit    : Libadalang.Analysis.Analysis_Unit;

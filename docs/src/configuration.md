@@ -291,6 +291,10 @@ Useful options include:
 --solver-timeout=<ms>
                  With --verify: the time each external solver is given per
                  query (default: 2000; with --solver-steps, 2 per step)
+--jobs=<n>, -j<n>, -j <n>
+                 Analyze the sources in <n> processes (0 or auto: one for
+                 each processor); the report is the one of a single process
+                 (see "Analyzing in several processes")
 --automotive     Enable the strict automotive Ada preset
 --do178c=<level> Enable DO-178C verification support for level A, B, C, or D
 --profile=<list> Enable the checks of the bug-risk profile, of the style
@@ -650,6 +654,74 @@ limit.
 `analysisConfiguration.solverLimit` in every JSON and SARIF report states
 the limit in force, for example `"time 2000 ms"` or
 `"steps 3000, time 6000 ms"`.
+
+## Analyzing in several processes
+
+`--jobs=<n>` analyzes the sources of a run in `<n>` processes, and
+`--jobs=0` or `--jobs=auto` in one for each processor. `-j<n>`, `-j <n>`
+and `--jobs <n>` are the same option. The report is the one a single
+process gives: the same findings in the same order, the same proof
+obligations with the same statuses, the same lines on standard error, the
+same exit status, and the same baseline fingerprints, in every format.
+
+How it works: the analyzer starts `<n>` copies of itself. Each one finds
+the same sources and builds the same summaries, then takes the sources one
+at a time, the largest first. For each source it writes down what the
+analysis found instead of reporting it. The run then goes through those
+records in the order of the sources, through the code that a single
+process uses to report. The passes over the whole program still run once,
+in the run itself, after the sources: the instances of generic units, the
+cycles between units, and the duplicate subprograms. If a copy ends before
+it has written the record of a source, the run analyzes that source
+itself.
+
+The copies are processes, not threads: each has its own Libadalang
+context, its own caches and its own solver processes, and nothing is
+shared between them but the list of sources and the records. None of them
+writes to the terminal: their output goes into the records, and only the
+run reports. The records are kept in a directory of the directory of
+temporary files (`TMPDIR`, `TMP` or `TEMP`, else `/tmp`), which the run
+removes at the end. With `--verify`, each process asks one solver at a
+time, so no more than `<n>` solver queries run at once.
+
+`--verify` on the benchmark corpora, on macOS with 14 processors (run of
+2026-12-12; every report identical):
+
+| Corpus | One process | `--jobs=8` |
+|---|---:|---:|
+| CoAP-SPARK | 509 s | 124 s |
+| libkeccak | 207 s | 147 s |
+| SPARKNaCl | 123 s | 93 s |
+| AWS | 41 s | 15 s |
+| GNATcoll | 24 s | 8 s |
+| Tokeneer | 13 s | 4 s |
+| The ten corpora | 935 s | 406 s |
+
+SPARKNaCl spends 90 s on one source, `sparknacl.adb`, and libkeccak about
+120 s on the instances of its generic units, which run in one process.
+A small run can take longer with several processes than with one, since
+each of them parses the project first: Project Bias, 8.2 s in one process,
+takes 8.6 s with `--jobs=8`.
+
+What limits the gain:
+
+- A single source is not split: a run takes at least as long as its
+  longest source takes alone.
+- Each process parses the project and builds the summaries of its
+  subprograms before it takes a source, and that part takes as long with
+  more processes.
+- The passes over generic instances run in one process.
+- Each process holds its own copy of the parsed project, so memory is
+  about `<n>` + 1 times that of a single process: on macOS, AWS takes
+  0.5 GB in one process and 4.3 GB with `--jobs=8`, and the sources of
+  AWS and of the Ada Drivers Library together (566,000 lines) 1.5 GB in
+  one process and about 10 GB with `--jobs=8`. With `--jobs=0` on a host
+  of many processors, choose `<n>` by the memory of the host too.
+- With the default time limit, each solver query has 2,000 ms of
+  wall-clock time. More processes load the host more, so a query close to
+  the limit can go either way, as it can on a busier host (see "Solver
+  limits and reproducible results"). `--solver-steps` removes that
+  dependence.
 
 ## GNATprove's verdicts beside AdaLang's
 

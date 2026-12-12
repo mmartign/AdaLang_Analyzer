@@ -7,8 +7,11 @@
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Indefinite_Hashed_Sets;
+with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Text_IO;
+
+with Adalang_Analyzer.Job_Records;
 
 package body Adalang_Analyzer.Config is
 
@@ -82,6 +85,17 @@ package body Adalang_Analyzer.Config is
       return Message;
    end Canonical_Diagnostic;
 
+   function Without_Memo_Marks (Text : String) return String is
+      Mark     : constant String := " (memoized)";
+      Position : constant Natural := Ada.Strings.Fixed.Index (Text, Mark);
+   begin
+      if Position = 0 then
+         return Text;
+      end if;
+      return Text (Text'First .. Position - 1) &
+        Without_Memo_Marks (Text (Position + Mark'Length .. Text'Last));
+   end Without_Memo_Marks;
+
    function Assurance_Profile_Name return String is
    begin
       case Active_Assurance_Profile is
@@ -130,18 +144,41 @@ package body Adalang_Analyzer.Config is
    procedure Log_Verbose (Message : String) is
    begin
       if Verbose_Mode and then not Quiet_Mode then
-         Ada.Text_IO.Put_Line ("adalang-analyzer [INFO]: " & Message);
+         if Job_Records.Recording then
+            Job_Records.Add
+              (Job_Records.Verbose_Line,
+               Texts => (Job_Records."+" (Without_Memo_Marks (Message)),
+                         others => <>));
+         else
+            Ada.Text_IO.Put_Line
+              ("adalang-analyzer [INFO]: " & Without_Memo_Marks (Message));
+         end if;
       end if;
    end Log_Verbose;
 
    procedure Log_Verbose_Once (Message : String) is
       Canonical : constant String := Canonical_Diagnostic (Message);
    begin
-      if not Reported_Diagnostics.Contains (Canonical) then
-         Reported_Diagnostics.Include (Canonical);
-         Log_Verbose (Canonical);
+      if Job_Records.Recording then
+         Job_Records.Add
+           (Job_Records.Verbose_Once,
+            Texts => (Job_Records."+" (Canonical), others => <>));
+      else
+         Replay_Once (Canonical, Warning => False);
       end if;
    end Log_Verbose_Once;
+
+   procedure Replay_Once (Canonical : String; Warning : Boolean) is
+   begin
+      if not Reported_Diagnostics.Contains (Canonical) then
+         Reported_Diagnostics.Include (Canonical);
+         if Warning then
+            Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Canonical);
+         else
+            Log_Verbose (Canonical);
+         end if;
+      end if;
+   end Replay_Once;
 
    procedure Report_Recoverable_Failure_Once
      (Rule       : String;
@@ -161,9 +198,12 @@ package body Adalang_Analyzer.Config is
         & "; fallback=conservative; exception=" & Detail;
       Canonical : constant String := Canonical_Diagnostic (Message);
    begin
-      if not Reported_Diagnostics.Contains (Canonical) then
-         Reported_Diagnostics.Include (Canonical);
-         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Canonical);
+      if Job_Records.Recording then
+         Job_Records.Add
+           (Job_Records.Warning_Once,
+            Texts => (Job_Records."+" (Canonical), others => <>));
+      else
+         Replay_Once (Canonical, Warning => True);
       end if;
    end Report_Recoverable_Failure_Once;
 

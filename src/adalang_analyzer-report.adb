@@ -1415,21 +1415,44 @@ package body Adalang_Analyzer.Report is
       Is_Muted := Muted;
    end Set_Muted;
 
-   procedure Report_Violation_At
-     (Filename    : String;
-      Line_Number : Natural;
-      Column      : Natural;
-      Caret_Width : Natural;
-      Rule        : Rules.Rule_Kind;
-      Message     : String;
-      Explanation : String := "";
-      Evidence    : String := "")
-   is
+   --  The finding Item, with the text of its line as Source_Line read it
+   --  when the finding was made, and no fingerprint yet: what
+   --  Report_Violation_At and Report_Recorded_Finding report.
+   procedure Report_Finding (Item : Finding) is
+      Filename     : constant String := To_String (Item.Filename);
+      Line_Number  : constant Natural := Item.Line_Number;
+      Column       : constant Natural := Item.Column;
+      Caret_Width  : constant Natural := Item.Caret_Width;
+      Rule         : constant Rules.Rule_Kind := Item.Rule;
+      Message      : constant String :=
+        Config.Without_Memo_Marks (To_String (Item.Message));
+      Explanation  : constant String :=
+        Config.Without_Memo_Marks (To_String (Item.Explanation));
+      Evidence     : constant String :=
+        Config.Without_Memo_Marks (To_String (Item.Evidence));
+      Source_Text  : constant String := To_String (Item.Source_Text);
       Rule_Name    : constant String :=
         Ada.Strings.Unbounded.To_String (Rules.Rule_Infos (Rule).Name);
-      Source_Text  : constant String := Source_Line (Filename, Line_Number);
    begin
       if Is_Muted then
+         return;
+      end if;
+      --  A worker of --jobs: the run reports it, in its place among the
+      --  findings of the sources before (Adalang_Analyzer.Jobs).
+      if Job_Records.Recording then
+         declare
+            use Job_Records;
+         begin
+            Add
+              (Job_Records.Finding,
+               Texts   =>
+                 (+Filename, +Message, +Explanation, +Evidence, +Source_Text,
+                  others => <>),
+               Numbers =>
+                 (Long_Long_Integer (Line_Number), Long_Long_Integer (Column),
+                  Long_Long_Integer (Caret_Width), Rules.Rule_Kind'Pos (Rule),
+                  others => 0));
+         end;
          return;
       end if;
       --  Advice the edition of the source cannot follow is not given: no
@@ -1526,7 +1549,49 @@ package body Adalang_Analyzer.Report is
             end if;
          end if;
       end;
+   end Report_Finding;
+
+   procedure Report_Violation_At
+     (Filename    : String;
+      Line_Number : Natural;
+      Column      : Natural;
+      Caret_Width : Natural;
+      Rule        : Rules.Rule_Kind;
+      Message     : String;
+      Explanation : String := "";
+      Evidence    : String := "")
+   is
+   begin
+      Report_Finding
+        ((Filename     => To_Unbounded_String (Filename),
+          Line_Number  => Line_Number,
+          Column       => Column,
+          Caret_Width  => Caret_Width,
+          Rule         => Rule,
+          Message      => To_Unbounded_String (Message),
+          Explanation  => To_Unbounded_String (Explanation),
+          Evidence     => To_Unbounded_String (Evidence),
+          Source_Text  =>
+            To_Unbounded_String (Source_Line (Filename, Line_Number)),
+          Fingerprint  => Null_Unbounded_String,
+          Matches_Base => False));
    end Report_Violation_At;
+
+   procedure Report_Recorded_Finding (Item : Job_Records.Job_Entry) is
+   begin
+      Report_Finding
+        ((Filename     => Item.Texts (1),
+          Line_Number  => Natural (Item.Numbers (1)),
+          Column       => Natural (Item.Numbers (2)),
+          Caret_Width  => Natural (Item.Numbers (3)),
+          Rule         => Rules.Rule_Kind'Val (Item.Numbers (4)),
+          Message      => Item.Texts (2),
+          Explanation  => Item.Texts (3),
+          Evidence     => Item.Texts (4),
+          Source_Text  => Item.Texts (5),
+          Fingerprint  => Null_Unbounded_String,
+          Matches_Base => False));
+   end Report_Recorded_Finding;
 
    procedure Report_Rule_Violation
      (Unit    : Libadalang.Analysis.Analysis_Unit;
