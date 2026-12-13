@@ -5,7 +5,22 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.20.1] - 2026-12-13
+
+More of what is known survives a call under `--verify`: an object
+declared outside the subprogram verified keeps what is known of it
+across a call that cannot write it, and a summarized loop entered from
+more than one place starts from what its entries say alike.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-13), no finding changes and no obligation is added or removed,
+and `--verify` proves 14 checks of Tokeneer that 1.20.0 left unproved
+and none fewer, so the gap ledger goes from 12,374 to 12,388 of the
+15,043 checks GNATprove proves (82.4%). No obligation becomes a definite
+error. On the SPARK testsuite every obligation has the verdict it had.
+`--verify` takes as long as with 1.20.0. On Alire, 1.20.1 is the first
+release whose `--jobs` workers end when their run does (see 1.20.0
+below): the Alire release of 1.20.0 was published before that change.
 
 ### Changed
 
