@@ -133,6 +133,10 @@ project Verification_Differential_Broken is
       "verification_result_bounds.ads",
       "verification_result_bounds.adb",
       "verification_mutation_result_bounds.ads",
-      "verification_mutation_result_bounds.adb");
+      "verification_mutation_result_bounds.adb",
+      "verification_kept_state.ads",
+      "verification_kept_state.adb",
+      "verification_mutation_kept_state.ads",
+      "verification_mutation_kept_state.adb");
    for Object_Dir use "../obj/verification_differential_broken";
 end Verification_Differential_Broken;

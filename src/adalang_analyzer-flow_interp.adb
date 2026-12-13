@@ -3552,6 +3552,16 @@ package body Adalang_Analyzer.Flow_Interp is
          return Whole;
    end Written_Name_Of_Actual;
 
+   --  What a callee may write, by name or by key (Symbols_After_Call).
+   package Written_Name_Vectors is new Ada.Containers.Vectors
+     (Index_Type   => Positive,
+      Element_Type => Libadalang.Analysis.Ada_Node,
+      "="          => Libadalang.Analysis."=");
+   package Written_Key_Vectors is new Ada.Containers.Vectors
+     (Index_Type   => Positive,
+      Element_Type => Ada.Strings.Unbounded.Unbounded_String,
+      "="          => Ada.Strings.Unbounded."=");
+
    --  What Symbols still says once the procedure call Stmt has returned,
    --  After being the flow state then. Where the callee's effects on
    --  objects by name are known -- from its summary or its Global aspect --
@@ -3563,7 +3573,17 @@ package body Adalang_Analyzer.Flow_Interp is
    --  state's do (Havoc_Global_Effects): what it writes besides is not
    --  theirs -- no parameter is an object it writes by another name -- and
    --  what is known of other objects is renewed all the same. Otherwise
-   --  nothing is kept.
+   --  nothing is kept. In SPARK code that takes no 'Access or 'Address of
+   --  anything (Verified_Keeps_Parts), an object declared outside the
+   --  subprogram being verified keeps what is known of it, parts included,
+   --  where the callee cannot write it: a subprogram of SPARK code whose
+   --  summary does not write it, or else whose Global aspect names neither
+   --  it, nor a state it is a constituent of, nor an abstract state of the
+   --  package that declares it (or of a parent of that package's unit).
+   --  Nothing is kept at a dispatching call, a call of a protected or task
+   --  operation, or one whose writable actual or Global names an object
+   --  renaming; an object of a generic unit is kept only where the callee
+   --  writes nothing outside its own objects.
    function Symbols_After_Call
      (Symbols : VC.Symbolic_State;
       Stmt    : Libadalang.Analysis.Call_Stmt;
@@ -3624,6 +3644,361 @@ package body Adalang_Analyzer.Flow_Interp is
               (Node.Kind = Libadalang.Common.Ada_Dotted_Name
                and then Selected_Components_Only
                           (Node.As_Dotted_Name.F_Prefix))));
+
+      --  What the callee may write of the objects declared outside the
+      --  subprogram being verified: the keys its summary writes
+      --  (Callee_Global_Write, as Havoc_Global_Effects), or else the
+      --  names its Global aspect gives under Output or In_Out. A name
+      --  under a mode it does not know, or an item without a mode,
+      --  counts as written; Global => null and the form that lists
+      --  inputs only write nothing.
+      type Write_Knowledge is
+        (Writes_Unknown, Writes_By_Summary, Writes_By_Global);
+      Callee_Writes : Write_Knowledge := Writes_Unknown;
+      Written_Keys  : Written_Key_Vectors.Vector;
+      Written_Names : Written_Name_Vectors.Vector;
+
+      Unresolved_Write : exception;
+
+      function Is_Object_Renaming
+        (Def : Libadalang.Analysis.Ada_Node) return Boolean
+      is
+         Decl : Libadalang.Analysis.Basic_Decl;
+      begin
+         if Libadalang.Analysis.Is_Null (Def)
+           or else Def.Kind /= Libadalang.Common.Ada_Defining_Name
+         then
+            return False;
+         end if;
+         Decl := Def.As_Defining_Name.P_Basic_Decl;
+         return not Libadalang.Analysis.Is_Null (Decl)
+           and then Decl.Kind in Libadalang.Common.Ada_Object_Decl_Range
+           and then not Libadalang.Analysis.Is_Null
+                          (Decl.As_Object_Decl.F_Renaming_Clause);
+      end Is_Object_Renaming;
+
+      --  Every name in Node, resolved; one that does not resolve, or names
+      --  an object renaming, leaves nothing to keep.
+      procedure Add_Written_Names
+        (Node : Libadalang.Analysis.Ada_Node'Class) is
+      begin
+         if Libadalang.Analysis.Is_Null (Node) then
+            return;
+         elsif Node.Kind in Libadalang.Common.Ada_Identifier
+                          | Libadalang.Common.Ada_Dotted_Name
+         then
+            declare
+               Def : constant Libadalang.Analysis.Ada_Node :=
+                 Libadalang.Analysis.Ada_Node
+                   (Node.As_Name.P_Referenced_Defining_Name);
+            begin
+               if Libadalang.Analysis.Is_Null (Def)
+                 or else Is_Object_Renaming (Def)
+               then
+                  raise Unresolved_Write;
+               end if;
+               Written_Names.Append (Def);
+            end;
+            return;
+         end if;
+         for Index in 1 .. Node.Children_Count loop
+            Add_Written_Names (Node.Child (Index));
+         end loop;
+      end Add_Written_Names;
+
+      --  A writable actual that names an object renaming.
+      function Renaming_In
+        (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean is
+      begin
+         if Libadalang.Analysis.Is_Null (Node) then
+            return False;
+         elsif Node.Kind = Libadalang.Common.Ada_Identifier
+           and then Is_Object_Renaming (Flow_Referenced_Name (Node))
+         then
+            return True;
+         end if;
+         for Index in 1 .. Node.Children_Count loop
+            if Renaming_In (Node.Child (Index)) then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Renaming_In;
+
+      --  Callee_Writes and what it reads: left Writes_Unknown where the
+      --  call is not one whose writes are known by name.
+      procedure Read_Callee_Writes is
+         Global : Libadalang.Analysis.Expr;
+         Callee : Libadalang.Analysis.Name;
+         Up     : Libadalang.Analysis.Ada_Node;
+      begin
+         if not Verified_Keeps_Parts
+           or else Libadalang.Analysis.Is_Null (Decl)
+           or else Decl.Kind not in
+             Libadalang.Common.Ada_Subp_Decl
+             | Libadalang.Common.Ada_Subp_Body
+             | Libadalang.Common.Ada_Subp_Body_Stub
+             | Libadalang.Common.Ada_Generic_Subp_Instantiation
+           or else not In_SPARK_Code (Decl)
+         then
+            return;
+         end if;
+         Callee :=
+           (if Call.Kind = Libadalang.Common.Ada_Call_Expr
+            then Call.As_Call_Expr.F_Name
+            else Call);
+         if Callee.P_Is_Dot_Call then
+            return;
+         end if;
+         Up := Decl.Parent;
+         while not Libadalang.Analysis.Is_Null (Up) loop
+            if Up.Kind in Libadalang.Common.Ada_Protected_Def
+                        | Libadalang.Common.Ada_Protected_Body
+                        | Libadalang.Common.Ada_Protected_Type_Decl
+                        | Libadalang.Common.Ada_Single_Protected_Decl
+                        | Libadalang.Common.Ada_Task_Def
+                        | Libadalang.Common.Ada_Task_Body
+            then
+               return;
+            end if;
+            Up := Up.Parent;
+         end loop;
+         for Pair of Call.P_Call_Params loop
+            if Formal_Is_Writable (Libadalang.Analysis.Param (Pair))
+              and then Renaming_In (Libadalang.Analysis.Actual (Pair))
+            then
+               return;
+            end if;
+         end loop;
+
+         if Adalang_Analyzer.Subprogram_Summaries.Callee_State_Effects_Known
+              (Call)
+         then
+            for Index in 1 ..
+              Adalang_Analyzer.Subprogram_Summaries.Callee_Global_Write_Count
+                (Call)
+            loop
+               Written_Keys.Append
+                 (Ada.Strings.Unbounded.To_Unbounded_String
+                    (Adalang_Analyzer.Subprogram_Summaries.Callee_Global_Write
+                       (Call, Index)));
+            end loop;
+            Callee_Writes := Writes_By_Summary;
+            return;
+         end if;
+
+         Global := Contract_Expression (Decl, "Global");
+         if Libadalang.Analysis.Is_Null (Global) then
+            return;
+         elsif Global.Kind = Libadalang.Common.Ada_Null_Literal
+           or else Global.Kind not in Libadalang.Common.Ada_Base_Aggregate
+         then
+            --  null, or the shorthand form: inputs only.
+            Callee_Writes := Writes_By_Global;
+            return;
+         end if;
+         for Item of Global.As_Base_Aggregate.F_Assocs loop
+            if Item.Kind = Libadalang.Common.Ada_Aggregate_Assoc then
+               declare
+                  Assoc : constant Libadalang.Analysis.Aggregate_Assoc :=
+                    Item.As_Aggregate_Assoc;
+                  Mode  : constant String :=
+                    (if Assoc.F_Designators.Children_Count = 0 then ""
+                     else Normalized_Text (Assoc.F_Designators.Child (1)));
+               begin
+                  if Mode = "output" or else Mode = "in-out" then
+                     Add_Written_Names (Assoc.F_R_Expr);
+                  elsif Mode /= "input" and then Mode /= "proof-in" then
+                     Add_Written_Names (Global);
+                  end if;
+               end;
+            else
+               Add_Written_Names (Global);
+            end if;
+         end loop;
+         Callee_Writes := Writes_By_Global;
+      exception
+         when others =>
+            Callee_Writes := Writes_Unknown;
+            Written_Names.Clear;
+            Written_Keys.Clear;
+      end Read_Callee_Writes;
+
+      --  True where Object is declared in a generic unit, or where that
+      --  cannot be told.
+      function Inside_Generic_Unit
+        (Object : Libadalang.Analysis.Ada_Node) return Boolean
+      is
+         Up : Libadalang.Analysis.Ada_Node := Object.Parent;
+      begin
+         while not Libadalang.Analysis.Is_Null (Up) loop
+            if Up.Kind in Libadalang.Common.Ada_Generic_Package_Decl
+                        | Libadalang.Common.Ada_Generic_Package_Internal
+                        | Libadalang.Common.Ada_Generic_Subp_Decl
+                        | Libadalang.Common.Ada_Generic_Subp_Internal
+            then
+               return True;
+            elsif Up.Kind = Libadalang.Common.Ada_Package_Body then
+               declare
+                  Spec : constant Libadalang.Analysis.Basic_Decl :=
+                    Up.As_Package_Body.P_Decl_Part;
+               begin
+                  if Libadalang.Analysis.Is_Null (Spec)
+                    or else Spec.Kind in
+                      Libadalang.Common.Ada_Generic_Package_Decl
+                      | Libadalang.Common.Ada_Generic_Package_Internal
+                  then
+                     return True;
+                  end if;
+               end;
+            elsif Up.Kind = Libadalang.Common.Ada_Subp_Body then
+               declare
+                  Spec : constant Libadalang.Analysis.Basic_Decl :=
+                    Up.As_Subp_Body.P_Decl_Part;
+               begin
+                  if not Libadalang.Analysis.Is_Null (Spec)
+                    and then Spec.Kind in
+                      Libadalang.Common.Ada_Generic_Subp_Decl
+                      | Libadalang.Common.Ada_Generic_Subp_Internal
+                  then
+                     return True;
+                  end if;
+               end;
+            end if;
+            Up := Up.Parent;
+         end loop;
+         return False;
+      exception
+         when others =>
+            return True;
+      end Inside_Generic_Unit;
+
+      --  True when the package that declares the abstract state State holds
+      --  Object: in its declaration, its body, or a child unit.
+      function State_Package_Holds
+        (State, Object : Libadalang.Analysis.Ada_Node) return Boolean
+      is
+         Pkg       : Libadalang.Analysis.Ada_Node := State.Parent;
+         Up        : Libadalang.Analysis.Ada_Node := Object.Parent;
+         Body_Part : Libadalang.Analysis.Ada_Node;
+      begin
+         while not Libadalang.Analysis.Is_Null (Pkg)
+           and then Pkg.Kind not in
+             Libadalang.Common.Ada_Package_Decl
+             | Libadalang.Common.Ada_Generic_Package_Internal
+         loop
+            Pkg := Pkg.Parent;
+         end loop;
+         if Libadalang.Analysis.Is_Null (Pkg) then
+            return True;
+         end if;
+         Body_Part := Libadalang.Analysis.Ada_Node
+           (Pkg.As_Base_Package_Decl.P_Body_Part);
+         while not Libadalang.Analysis.Is_Null (Up) loop
+            if Up = Pkg
+              or else (not Libadalang.Analysis.Is_Null (Body_Part)
+                       and then Up = Body_Part)
+            then
+               return True;
+            end if;
+            Up := Up.Parent;
+         end loop;
+         declare
+            Name : constant String :=
+              Text_Utils.Normalize_Rule_Name
+                (Langkit_Support.Text.To_UTF8
+                   (Pkg.As_Basic_Decl.P_Fully_Qualified_Name));
+            Unit : constant String :=
+              Text_Utils.Normalize_Rule_Name
+                (Langkit_Support.Text.To_UTF8
+                   (Object.P_Enclosing_Compilation_Unit.P_Decl
+                      .P_Fully_Qualified_Name));
+         begin
+            return Name'Length = 0
+              or else Unit = Name
+              or else (Unit'Length > Name'Length
+                       and then Unit (Unit'First .. Unit'First + Name'Length)
+                         = Name & ".");
+         end;
+      exception
+         when others =>
+            return True;
+      end State_Package_Holds;
+
+      --  True where the callee cannot write Object (Callee_Writes).
+      function Not_Written
+        (Object : Libadalang.Analysis.Ada_Node) return Boolean is
+      begin
+         if Callee_Writes = Writes_Unknown
+           or else Libadalang.Analysis.Is_Null (Object)
+           or else Object.Kind /= Libadalang.Common.Ada_Defining_Name
+           or else Classify (Object) /= Tracked
+         then
+            return False;
+         end if;
+         case Callee_Writes is
+            when Writes_Unknown =>
+               return False;
+            when Writes_By_Summary =>
+               declare
+                  Key : constant String := Flow_Object_Key (Object);
+               begin
+                  if Key = "" then
+                     return False;
+                  end if;
+                  for Item of Written_Keys loop
+                     if Ada.Strings.Unbounded.To_String (Item) = Key then
+                        return False;
+                     end if;
+                  end loop;
+                  if Inside_Generic_Unit (Object)
+                    and then not Written_Keys.Is_Empty
+                  then
+                     return False;
+                  end if;
+                  return True;
+               end;
+            when Writes_By_Global =>
+               if Inside_Generic_Unit (Object)
+                 and then not Written_Names.Is_Empty
+               then
+                  return False;
+               end if;
+               declare
+                  Current : Libadalang.Analysis.Defining_Name :=
+                    Object.As_Defining_Name;
+               begin
+                  for Depth in 1 .. 8 loop
+                     for Item of Written_Names loop
+                        if Item = Libadalang.Analysis.Ada_Node (Current) then
+                           return False;
+                        end if;
+                     end loop;
+                     Current :=
+                       Adalang_Analyzer.Flow_Contracts.Encapsulating_State
+                         (Current, Current);
+                     exit when Libadalang.Analysis.Is_Null (Current);
+                  end loop;
+                  if not Libadalang.Analysis.Is_Null (Current) then
+                     --  States nested deeper than the walk goes.
+                     return False;
+                  end if;
+               end;
+               for Item of Written_Names loop
+                  if Item.Kind = Libadalang.Common.Ada_Defining_Name
+                    and then Item.As_Defining_Name.P_Basic_Decl.Kind =
+                      Libadalang.Common.Ada_Abstract_State_Decl
+                    and then State_Package_Holds (Item, Object)
+                  then
+                     return False;
+                  end if;
+               end loop;
+               return True;
+         end case;
+      exception
+         when others =>
+            return False;
+      end Not_Written;
    begin
       if Libadalang.Analysis.Is_Null (Decl)
         or else Libadalang.Analysis.Is_Null (Verified_Subprogram)
@@ -3639,10 +4014,12 @@ package body Adalang_Analyzer.Flow_Interp is
          return VC.Havoc;
       end if;
 
+      Read_Callee_Writes;
       Result :=
         VC.Forget_Unowned_Values
           (Symbols, Stmt, Verified_Subprogram, After,
-           Keep_Parts => Verified_Keeps_Parts);
+           Keep_Parts => Verified_Keeps_Parts,
+           Left_Alone => Not_Written'Access);
       for Pair of Call.P_Call_Params loop
          if Formal_Is_Writable (Libadalang.Analysis.Param (Pair)) then
             --  An actual "P.all" is an object outside the subprogram,
@@ -12991,15 +13368,22 @@ package body Adalang_Analyzer.Flow_Interp is
       First_Pass_Reached : Boolean_Array (States'Range) := (others => False);
       --  For the head of a loop the second pass summarizes by its proved
       --  invariants: what holds there on every iteration -- the
-      --  Loop_Standing_Facts of what the edge into the loop brings -- and
-      --  the node that edge comes from; Summary_Entry_Many when more than
-      --  one edge from outside the loop reaches the head, which then
-      --  starts from nothing known.
+      --  Loop_Standing_Facts of what the edges into the loop bring, joined
+      --  where more than one edge from outside the loop reaches the head --
+      --  and the node the last such edge came from.
       Summary_Entry_Facts   : Symbolic_State_Array (States'Range) :=
         (others => VC.Havoc);
       Summary_Entry_From    : array (States'Range) of CFG.Node_Id :=
         (others => CFG.No_Node);
-      Summary_Entry_Many  : Boolean_Array (States'Range) := (others => False);
+      --  The standing facts the edge from From into the summarized head
+      --  Target brought the last time it was visited.
+      type Summary_Entry is record
+         Target, From : CFG.Node_Id;
+         Facts        : VC.Symbolic_State;
+      end record;
+      package Summary_Entry_Vectors is new Ada.Containers.Vectors
+        (Index_Type => Positive, Element_Type => Summary_Entry);
+      Summary_Entries : Summary_Entry_Vectors.Vector;
 
       --  How many CFG edges end at each node. A node only one edge leads to
       --  has exactly the state that edge carries, so a later visit replaces
@@ -14683,24 +15067,51 @@ package body Adalang_Analyzer.Flow_Interp is
                --  facts of the objects the loop does not write stand as
                --  they were where it was entered.
                if Incoming_Kind /= CFG.Loop_Back_Edge then
-                  if Summary_Entry_From (Target) /= CFG.No_Node
-                    and then Summary_Entry_From (Target) /= From
-                  then
-                     Summary_Entry_Many (Target) := True;
-                  end if;
+                  --  Where more than one edge from outside the loop reaches
+                  --  the head (an if without else just before the loop),
+                  --  it starts from what the standing facts of all of them
+                  --  say alike. An edge's facts replace what it brought
+                  --  before: the worklist may visit it before its source
+                  --  has its last state.
+                  declare
+                     Facts : constant VC.Symbolic_State :=
+                       Loop_Standing_Facts
+                         (Incoming_Symbols, Source_Node (Target));
+                     Found : Boolean := False;
+                     First : Boolean := True;
+                  begin
+                     for Edge of Summary_Entries loop
+                        if Edge.Target = Target and then Edge.From = From then
+                           Edge.Facts := Facts;
+                           Found := True;
+                        end if;
+                     end loop;
+                     if not Found then
+                        Summary_Entries.Append
+                          ((Target => Target, From => From, Facts => Facts));
+                     end if;
+                     for Edge of Summary_Entries loop
+                        if Edge.Target = Target then
+                           if First then
+                              Summary_Entry_Facts (Target) := Edge.Facts;
+                              First := False;
+                           else
+                              Summary_Entry_Facts (Target) :=
+                                VC.Join
+                                  (Summary_Entry_Facts (Target), Edge.Facts,
+                                   Empty_Flow_State,
+                                   Merge_Tag => Positive (Target));
+                           end if;
+                        end if;
+                     end loop;
+                  end;
                   Summary_Entry_From (Target) := From;
-                  Summary_Entry_Facts (Target) :=
-                    Loop_Standing_Facts
-                      (Incoming_Symbols, Source_Node (Target));
                end if;
                Incoming_Symbols :=
                  (if Summary_Entry_From (Target) /= CFG.No_Node
-                    and then not Summary_Entry_Many (Target)
                   then Summary_Entry_Facts (Target)
                   else VC.Havoc);
-               if Summary_Entry_From (Target) /= CFG.No_Node
-                 and then not Summary_Entry_Many (Target)
-               then
+               if Summary_Entry_From (Target) /= CFG.No_Node then
                   Incoming_Symbols :=
                     Loop_Predicate_Facts
                       (Incoming_Symbols, Incoming_State,
@@ -14747,7 +15158,6 @@ package body Adalang_Analyzer.Flow_Interp is
             Joined := Flow_Join (States (Target), Incoming_State);
             Joined_Symbols :=
               (if Summary_Entry_From (Target) /= CFG.No_Node
-                 and then not Summary_Entry_Many (Target)
                then Summary_Entry_Facts (Target)
                else VC.Havoc);
          else

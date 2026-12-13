@@ -803,8 +803,10 @@ start from that and from the leading invariants; what the code before the
 loop established of anything else is not known there. A loop whose leading
 invariants are proved, which the second pass of the run summarizes by
 them, starts each iteration from the same and the invariants, taken from
-the edge into the loop; where two edges from outside the loop reach its
-head, from the invariants alone.
+the edge into the loop; where more than one edge from outside the loop
+reaches its head (an `if` without `else` just before the loop), from what
+the edges say alike, each edge with what it brought the last time the
+analysis went along it.
 
 **Where a loop over a range is left.** A `for` loop over a range whose
 bounds cannot change during the loop, shown not to be empty where the loop
@@ -2090,6 +2092,24 @@ the direct name, for reads and writes alike.
   such a part (`Ctx.Data (1 .. N)`), for the whole array, what its index
   or its bounds read keeping its value; any other such actual, every name
   in it.
+  In that code, an object declared outside the subprogram under analysis
+  keeps what is known of it, and of its parts, across the call of a
+  subprogram that cannot write it: SPARK code whose effect summary writes
+  no part of it, or else, without a summary, whose `Global` aspect names
+  neither the object nor a state abstraction it is a constituent of (by
+  `Part_Of` or a `Refined_State`, up the chain), nor a state abstraction
+  of the package that declares it or of a parent unit of that package. A
+  `Global` of `null`, or one that names inputs only, writes nothing; an
+  item without a mode, or of a mode other than `Input`, `Proof_In`,
+  `Output` and `In_Out`, counts as written. `Mode = Mode'Old` holds after
+  `Log.Note (1)` where `Note` has `Global => (In_Out => Log.State)`, and so
+  does `Mode = Other + 1` after `Mode := Other + 1`. Nothing is kept across
+  a call in prefixed notation (`X.Op`), the call of a protected or task
+  operation or of a generic formal subprogram, a call one of whose
+  writable actuals names an object renaming or whose `Global` names one,
+  or a call of code outside SPARK; nor, of an object declared in a
+  generic unit, across a call that writes any object declared outside
+  the callee.
 
 Tasking is outside this model: an object shared between tasks is expected
 to be volatile, atomic or protected.

@@ -147,7 +147,7 @@ if grep -F 'Success: all checks proved' "$broken_gnatprove_log" >/dev/null; then
 fi
 
 broken_summary=obj/verification_differential_broken/gnatprove/gnatprove.out
-grep -F 'Analyzed 79 units' "$broken_summary" >/dev/null
+grep -F 'Analyzed 81 units' "$broken_summary" >/dev/null
 for unit in verification_vc_error verification_loop_vc_broken \
   verification_initialization_error verification_symbolic_call \
   verification_symbolic_join verification_mutation_contracts \
@@ -217,7 +217,9 @@ for unit in verification_vc_error verification_loop_vc_broken \
   verification_declared_bounds \
   verification_mutation_declared_bounds \
   verification_result_bounds \
-  verification_mutation_result_bounds; do
+  verification_mutation_result_bounds \
+  verification_kept_state \
+  verification_mutation_kept_state; do
    if ! grep -F "in unit $unit," "$broken_summary" >/dev/null; then
       echo "GNATprove did not analyze $unit in the broken corpus" >&2
       exit 1
@@ -2292,6 +2294,124 @@ for row in open(sys.argv[3]):
 if seeded != 20:
     fail(f"{seeded} seeded claims, not 20")
 print(f"array bounds: {agreed} checks proved here, each proved by "
+      f"GNATprove; GNATprove refuses the {seeded} claims the mutation seeds")
+PYTHON
+
+#  Objects kept across calls, check by check: each postcondition, assertion
+#  and index check proved in verification_kept_state, where an object
+#  declared outside the subprogram keeps what is known of it across a call
+#  that cannot write it, and a summarized loop entered two ways starts from
+#  what both say alike, is proved by GNATprove at its line; GNATprove
+#  refuses each claim verification_mutation_kept_state seeds.
+kept_state_results=$(mktemp "${TMPDIR:-/tmp}/adalang-gnatprove-diff-kept-state.XXXXXX")
+kept_state_log=$(mktemp "${TMPDIR:-/tmp}/gnatprove-diff-kept-state.XXXXXX")
+trap 'rm -f "$results" "$gnatprove_log" "$broken_results" "$broken_gnatprove_log" "$flow_log" "$flow_broken_log" "$pair_results" "$pair_log" "$pieces_results" "$pieces_log" "$kept_results" "$kept_log" "$checks_results" "$checks_log" "$frame_results" "$frame_log" "$reach_results" "$reach_log" "$batch29_results" "$batch29_log" "$abstract_log" "$walk_results" "$walk_log" "$case_results" "$case_log" "$contracts_results" "$contracts_log" "$bounds_results" "$bounds_log" "$kept_state_results" "$kept_state_log"' \
+  EXIT HUP INT TERM
+
+status=0
+"$analyzer" --verify -q --format=json --output="$kept_state_results" \
+  tests/verification_kept_state.ads \
+  tests/verification_kept_state.adb \
+  tests/verification_mutation_kept_state.ads \
+  tests/verification_mutation_kept_state.adb || status=$?
+if [ "$status" -gt 1 ]; then
+   echo "AdaLang Analyzer kept state run failed with status $status" >&2
+   exit "$status"
+fi
+"$gnatprove" -P tests/verification_differential_broken.gpr --mode=prove \
+  --level=2 --report=all --output=oneline \
+  -u verification_kept_state.adb verification_mutation_kept_state.adb \
+  >"$kept_state_log" 2>&1 || true
+
+python3 - "$kept_state_results" "$kept_state_log" \
+  quality/verification_mutations.tsv <<'PYTHON'
+import json
+import os
+import re
+import sys
+
+report = json.load(open(sys.argv[1]))
+log = open(sys.argv[2]).read().split("\n")
+kinds = {"loop-invariant-initialization":
+             ("loop invariant initialization", "might fail in first"),
+         "loop-invariant-preservation":
+             ("loop invariant preservation", "might not be preserved"),
+         "assertion": ("assertion",),
+         "integer-overflow": ("overflow check",),
+         "index-check": ("index check",),
+         "range-check": ("range check",),
+         "precondition": ("precondition",),
+         "postcondition": ("postcondition",)}
+clean = ("verification_kept_state",)
+broken = ("verification_mutation_kept_state",)
+
+
+def fail(message):
+    print("gnatprove differential: kept state: " + message, file=sys.stderr)
+    sys.exit(1)
+
+
+proved, refused = set(), set()
+for line in log:
+    found = re.match(r"(verification_[a-z_]+)\.(ad[bs]):(\d+):\d+: (.*)",
+                     line)
+    if not found:
+        continue
+    text = found.group(4)
+    for kind, words in kinds.items():
+        if any(word in text for word in words):
+            place = (found.group(1), found.group(2), int(found.group(3)),
+                     kind)
+            (proved if text.startswith("info: ") else refused).add(place)
+if not proved:
+    fail("GNATprove proved nothing: " + " ".join(log[-5:]))
+
+#  A loop invariant is an assertion here too, at the same place; GNATprove
+#  names it by what it proves of it, and proves both.
+invariants = {(unit, extension, line)
+              for unit, extension, line, kind in proved
+              if kind == "loop-invariant-initialization"
+              and (unit, extension, line, "loop-invariant-preservation")
+              in proved}
+where = {}
+agreed = 0
+for item in report["proofObligations"]:
+    unit, extension = os.path.basename(item["file"]).split(".")
+    if item["kind"] not in kinds or unit not in clean + broken:
+        continue
+    key = (unit, extension, item["line"], item["kind"])
+    if unit in broken:
+        where.setdefault((unit, item["kind"], item["operation"]), key)
+    elif item["status"] == "proved-safe":
+        if key in refused:
+            fail(f"proved here, refused by GNATprove: {key}")
+        if key in proved or (item["kind"] == "assertion"
+                             and key[:3] in invariants):
+            agreed += 1
+        elif item["kind"] in ("integer-overflow", "range-check",
+                              "index-check"):
+            #  GNATprove does not report a check its front end settles.
+            continue
+        else:
+            fail(f"proved here, not by GNATprove: {key} {item['operation']}")
+
+seeded = 0
+for row in open(sys.argv[3]):
+    field = row.rstrip("\n").split("\t")
+    if row.startswith("#") or len(field) < 5:
+        continue
+    unit = os.path.basename(field[1]).split(".")[0]
+    if unit not in broken:
+        continue
+    key = where.get((unit, field[2], field[3].replace('\\"', '"')))
+    if key is None:
+        fail(f"no obligation for {field[0]}")
+    if key not in refused:
+        fail(f"GNATprove does not refuse {field[0]}: {key}")
+    seeded += 1
+if seeded != 7:
+    fail(f"{seeded} seeded claims, not 7")
+print(f"kept state: {agreed} checks proved here, each proved by "
       f"GNATprove; GNATprove refuses the {seeded} claims the mutation seeds")
 PYTHON
 

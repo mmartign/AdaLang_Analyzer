@@ -458,7 +458,9 @@ package Adalang_Analyzer.VC_Prover is
       Writer     : Libadalang.Analysis.Ada_Node'Class;
       Scope      : Libadalang.Analysis.Ada_Node;
       After      : Adalang_Analyzer.Flow_Domain.Flow_State;
-      Keep_Parts : Boolean := False)
+      Keep_Parts : Boolean := False;
+      Left_Alone : access function
+        (Object : Libadalang.Analysis.Ada_Node) return Boolean := null)
       return Symbolic_State;
    --  State after Writer, a call whose effects on objects by name are
    --  known to stay outside Scope, the subprogram being verified. What
@@ -473,7 +475,10 @@ package Adalang_Analyzer.VC_Prover is
    --  too: for code where no access value can designate such an object,
    --  nor any part of it, and where a parameter is never the object the
    --  call writes by another name (SPARK code that takes no 'Access or
-   --  'Address of anything).
+   --  'Address of anything). An object declared outside Scope for which
+   --  Left_Alone is True keeps what State says of it, and so do its
+   --  parts: Writer cannot write it (Flow_Interp asks the summary or the
+   --  Global aspect of the subprogram called).
 
    function Forget_Object
      (State  : Symbolic_State;

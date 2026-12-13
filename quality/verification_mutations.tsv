@@ -660,6 +660,13 @@ result-bounds-empty	tests/verification_mutation_result_bounds.adb	index-check	1	
 result-bounds-mutable	tests/verification_mutation_result_bounds.adb	index-check	5	unproved	M.Data was 1 .. 5, but M's discriminant is now 2.
 result-bounds-other	tests/verification_mutation_result_bounds.adb	index-check	2	unproved	the precondition gives A.Len, the index is of B.Data.
 result-bounds-long	tests/verification_mutation_result_bounds.adb	range-check	T.Data	unproved	L may be T.Len + 1, past the last bound of T.Data.
+kept-state-in-out	tests/verification_mutation_kept_state.adb	postcondition	Mode = Mode'Old	unproved	Bump_Mode names Mode under In_Out: the call may change it.
+kept-state-output	tests/verification_mutation_kept_state.adb	postcondition	Mode = 5	unproved	Clear_Mode names Mode under Output: the call sets it to 0.
+kept-state-renaming	tests/verification_mutation_kept_state.adb	postcondition	Mode in 0 .. 4	unproved	the actual X renames Mode, which Put sets to 5.
+kept-state-summary	tests/verification_mutation_kept_state.adb	postcondition	Mode >= Mode'Old	unproved	Hidden_Write has no Global; its body halves Mode.
+kept-state-constituent	tests/verification_mutation_kept_state.adb	postcondition	Counter.Value = Counter.Value'Old	unproved	Bump writes Counter.State, of which Count is a constituent.
+kept-state-hidden	tests/verification_mutation_kept_state.adb	postcondition	Status = Status'Old	unproved	Change names Hidden.State, which Status refines.
+kept-state-two-ways	tests/verification_mutation_kept_state.adb	assertion	K = 1	unproved	the loop is entered with K = 0 when Flag is False.
 contract-reach-generic-range	tests/verification_mutation_contract_reach.adb	precondition	Half (X)	unproved	the precondition of Generic_Any gives X in 0 .. 100, not that X is even.
 contract-reach-loose-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.L.High - H.L.Low	unproved	the predicate of Loose_Pair allows Low = High: the difference may be 0.
 contract-reach-no-predicate	tests/verification_mutation_contract_reach.adb	range-check	H.P.High - H.P.Low	unproved	Plain_Pair has no predicate: High may be below Low.

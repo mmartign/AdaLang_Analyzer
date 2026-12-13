@@ -10071,7 +10071,10 @@ package body Adalang_Analyzer.VC_Prover is
       Writer     : Libadalang.Analysis.Ada_Node'Class;
       Scope      : Libadalang.Analysis.Ada_Node;
       After      : Domain.Flow_State;
-      Keep_Parts : Boolean := False) return Symbolic_State
+      Keep_Parts : Boolean := False;
+      Left_Alone : access function
+        (Object : Libadalang.Analysis.Ada_Node) return Boolean := null)
+      return Symbolic_State
    is
       function Owned (Object : Libadalang.Analysis.Ada_Node) return Boolean
       is
@@ -10154,6 +10157,10 @@ package body Adalang_Analyzer.VC_Prover is
 
       function Renewed (Key : Symbol_Key) return Boolean is
         (not Fixed (Key.Object)
+         and then not
+           (Left_Alone /= null
+            and then not Owned (Key.Object)
+            and then Left_Alone (Key.Object))
          and then
            (if Keep_Parts
             then not Owned (Key.Object)

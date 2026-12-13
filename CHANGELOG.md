@@ -5,6 +5,39 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Under `--verify`, an object declared outside the subprogram verified
+  keeps what is known of it, and of its parts, across a call that cannot
+  write it; until now each call made every such object unknown again.
+  A callee cannot write an object when what AdaLang knows of its effects
+  says so or, short of that, when its `Global` aspect gives mode `Output`
+  or `In_Out` neither to the object nor to a state abstraction that holds
+  it (by `Part_Of`, or as a state of the package that declares it or of a
+  parent unit): `Global => null` and inputs only write nothing, and an
+  item without a mode counts as written. An object of a generic unit is
+  kept only across a callee that writes nothing. As before, every such
+  object is renewed where nothing says what the callee writes, and at a
+  call of a subprogram outside SPARK code, of a protected or task
+  operation, in prefixed notation (`X.Op`), with a renaming as the actual
+  of a formal the callee may write, or whose `Global` names what
+  Libadalang does not resolve. Tokeneer's `Status = EnclaveQuiescent`
+  holds after calls that write the audit log only.
+- Under `--verify`, a summarized loop entered from more than one place
+  starts from what its entries say alike, each with what it brought the
+  last time the analysis went along it, instead of from nothing known:
+  after `if Flag then K := 1; end if;`, the index checks of a loop that
+  copies `B (B'First + I)` to `A (A'First + I)` while `I < B'Length` are
+  proved.
+- Gap ledger 12,374 -> 12,388 of 15,043 (82.4%): Tokeneer 14 (9
+  postconditions, 3 range checks, the preservation of a loop invariant,
+  a precondition), all from the first change. On the ten corpora no
+  finding changes and no obligation is added or removed; those 14 checks
+  are proved under `--verify` and none fewer. On the SPARK testsuite no
+  obligation and no finding changes.
+
 ## [1.20.0] - 2026-12-12
 
 The analysis of a run in several processes, `--jobs=<n>`, with the report
