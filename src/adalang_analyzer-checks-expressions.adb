@@ -408,6 +408,12 @@ package body Adalang_Analyzer.Checks.Expressions is
         and then Interesting_Same_Operand_Op (Op)
         and then Left_Text /= ""
         and then Left_Text = Right_Text
+        --  "F /= F" of a floating-point F is the test for a NaN, the one
+        --  value not equal to itself ("if F /= F then 0", adi2's
+        --  Adi.CSS_Styles.Num).
+        and then not (Op in Libadalang.Common.Ada_Op_Eq
+                          | Libadalang.Common.Ada_Op_Neq
+                      and then Is_Floating_Expression (Expr.F_Left))
       then
          Report_Rule_Violation
            (Unit, Expr, Same_Operand,

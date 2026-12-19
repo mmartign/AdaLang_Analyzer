@@ -11830,6 +11830,12 @@ package body Adalang_Analyzer.Flow_Interp is
       begin
          Found := not Libadalang.Analysis.Is_Null (Decl)
            and then (Decl.P_Is_Imported or else Has_Aspect (Decl, "Address"));
+      exception
+         when others =>
+            --  P_Is_Imported fails its precondition on a declaration of
+            --  several objects ("W, H : aliased int;", adi2): the access
+            --  values taken in the region are still to be looked for.
+            Found := False;
       end;
       if not Found then
          Region := Key.Parent;

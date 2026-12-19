@@ -806,6 +806,87 @@ package body Adalang_Analyzer.Checks.Declarations is
       return False;
    end Gives_Away_Parameter;
 
+   --  Whether Name, "Param", "Param.Field", "Param.Field (I)"..., reaches its
+   --  object through an access value, dereferenced explicitly or not: what
+   --  is written there is the object designated, not the parameter.
+   function Reached_Through_Access
+     (Name : Libadalang.Analysis.Ada_Node'Class) return Boolean
+   is
+      Current : Libadalang.Analysis.Ada_Node := Name.As_Ada_Node;
+
+      function Is_Access_Value return Boolean is
+         Typ : constant Libadalang.Analysis.Base_Type_Decl :=
+           Current.As_Expr.P_Expression_Type;
+      begin
+         return not Libadalang.Analysis.Is_Null (Typ)
+           and then Typ.P_Is_Access_Type (Current);
+      exception
+         when others =>
+            return False;
+      end Is_Access_Value;
+   begin
+      loop
+         if Current.Kind = Libadalang.Common.Ada_Explicit_Deref
+           or else Is_Access_Value
+         then
+            return True;
+         end if;
+         case Current.Kind is
+            when Libadalang.Common.Ada_Dotted_Name =>
+               Current := Current.As_Dotted_Name.F_Prefix.As_Ada_Node;
+            when Libadalang.Common.Ada_Call_Expr =>
+               Current := Current.As_Call_Expr.F_Name.As_Ada_Node;
+            when others =>
+               return False;
+         end case;
+      end loop;
+   end Reached_Through_Access;
+
+   --  Whether Callee names a subprogram called in prefixed notation whose
+   --  prefix, Param or a part of it, is the actual of a first formal the
+   --  subprogram can write: of mode out or in out, or of an anonymous
+   --  access type. A function so called inside an expression writes its
+   --  prefix as a procedure call statement does ("return S.Connect (CB);",
+   --  Connect taking "S : in out Signal": adi2's Adi.Signal.Connect_Unique;
+   --  "X := S.Pop;"). Not when the prefix is reached through an access value:
+   --  "Temp := Self.Hw.Read (...);", Hw of an access type, only reads Self
+   --  (BBS-BBB-Ada's L3GD20H.Present).
+   function Dot_Call_Writes_Prefix
+     (Callee : Libadalang.Analysis.Name;
+      Param  : Libadalang.Analysis.Param_Spec;
+      Name   : String) return Boolean
+   is
+   begin
+      if Callee.Kind /= Libadalang.Common.Ada_Dotted_Name
+        or else not Callee.P_Is_Dot_Call
+        or else not Write_Target_Contains_Parameter
+                      (Callee.As_Dotted_Name.F_Prefix, Param, Name)
+        or else Reached_Through_Access (Callee.As_Dotted_Name.F_Prefix)
+      then
+         return False;
+      end if;
+      declare
+         Spec : constant Libadalang.Analysis.Base_Formal_Param_Holder :=
+           Callee.P_Called_Subp_Spec;
+      begin
+         if Libadalang.Analysis.Is_Null (Spec)
+           or else Spec.Kind /= Libadalang.Common.Ada_Subp_Spec
+         then
+            return False;
+         end if;
+         for First of Spec.As_Subp_Spec.P_Params loop
+            return First.F_Mode.Kind in Libadalang.Common.Ada_Mode_Out
+                                      | Libadalang.Common.Ada_Mode_In_Out
+              or else First.F_Type_Expr.Kind =
+                        Libadalang.Common.Ada_Anonymous_Type;
+         end loop;
+         return False;
+      end;
+   exception
+      when others =>
+         return False;
+   end Dot_Call_Writes_Prefix;
+
    function Parameter_Is_Written
      (Node  : Libadalang.Analysis.Ada_Node'Class;
       Param : Libadalang.Analysis.Param_Spec;
@@ -842,6 +923,8 @@ package body Adalang_Analyzer.Checks.Declarations is
              (Node.Parent.Kind = Libadalang.Common.Ada_Call_Stmt
               and then Contains_Parameter_Reference
                 (Node.As_Call_Expr.F_Name, Param, Name))
+           or else Dot_Call_Writes_Prefix
+             (Node.As_Call_Expr.F_Name, Param, Name)
            or else Gives_Away_Parameter
              (Node.As_Call_Expr.F_Suffix, Param, Name);
       elsif (Node.Kind = Libadalang.Common.Ada_For_Loop_Stmt
@@ -852,6 +935,9 @@ package body Adalang_Analyzer.Checks.Declarations is
                 Param, Name)
              and then Loop_Element_Written (Node.As_For_Loop_Stmt))
         or else Is_Parameter_Reference_Given (Node, Param, Name)
+        --  A parameterless function called in prefixed notation.
+        or else (Node.Kind = Libadalang.Common.Ada_Dotted_Name
+                 and then Dot_Call_Writes_Prefix (Node.As_Name, Param, Name))
       then
          return True;
       elsif Node.Kind = Libadalang.Common.Ada_Call_Stmt

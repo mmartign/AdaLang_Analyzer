@@ -30,6 +30,35 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   set is reported (FP-206). On the ten corpora no finding changes; on
   the repositories of the sweeps (24 GitHub repositories, coreboot,
   Ironclad, adacovex) 11 findings go, each in two lanes, and none comes.
+- `--verify` no longer reports a definite initialization error for an
+  object whose access value was given to a call (`SDL_GetWindowSize
+  (Win, W'Access, H'Access)`) when its declaration names several objects
+  (`W, H : aliased int;`): it is unproved, as with one name (FP-207).
+  All 21 definite errors of the adi2 GUI library were of this kind; on
+  the ten corpora and the other repositories of the sweeps no obligation
+  changes.
+- `Wrong_Parameter_Mode` takes the prefix of a function called in
+  prefixed notation as written when the function can write it
+  (`return S.Connect (CB);`, `Connect` taking `S : in out Signal`), as it
+  did for a procedure call (FP-208). A prefix reached through an access
+  value is still only read. One finding of GNATcoll goes
+  (`Subparser_Type'Class`'s `Parse`), and two of adi2.
+- `Unclosed_File_Handle` looks into a block without declarations, which
+  it skipped, and at the handlers of both kinds of block. A file closed
+  in such a block and in its handlers is no longer reported (FP-209),
+  and one opened there and left open on some path is (FP-210). A raise
+  statement covered by a `when others` handler that closes the file is
+  no longer taken for a way out with the file open (FP-212). On the ten
+  corpora four findings come, all right: a log file left open by two
+  early returns of project_bias's `Repetition` (open and create), and
+  error paths of AWS's `Get_File_Data` and `Save`. On the repositories
+  of the sweeps 16 come, 13 of them handlers of adacovex that complete
+  with a file open. The other three are limits the check already had
+  outside such a block: a file given to `Set_Input`, a goto inside a
+  loop (FP-213, open) and a close made by a nested function called in
+  the return statement (FP-214, open).
+- `Same_Operand` no longer reports `F /= F` or `F = F` of a
+  floating-point `F`, the test for a NaN (FP-211).
 
 ## [1.20.1] - 2026-12-13
 

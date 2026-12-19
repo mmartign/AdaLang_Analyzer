@@ -1963,18 +1963,33 @@ package body Adalang_Analyzer.Checks.Control_Flow is
    --  "To_File") as symmetric with Guards_Is_Open: if the same textual
    --  guard shields both the open and a later close, the untaken branch on
    --  either side means the file was never opened, which is just as safe
-   --  as having closed it.
+   --  as having closed it. The open may sit in a block in that list ("if
+   --  Full then begin Create (T, Out_File); exception ... end; ... end if;
+   --  ... if Full then ... Delete (T); end if;", aflex's NTOD).
    function Enclosing_Bare_If_Guard
      (Node : Libadalang.Analysis.Ada_Node'Class) return String
    is
-      Parent : constant Libadalang.Analysis.Ada_Node := Node.Parent;
+      Parent : Libadalang.Analysis.Ada_Node := Node.Parent;
    begin
-      if Libadalang.Analysis.Is_Null (Parent)
-        or else Libadalang.Analysis.Is_Null (Parent.Parent)
-        or else Parent.Parent.Kind /= Libadalang.Common.Ada_If_Stmt
-      then
-         return "";
-      end if;
+      loop
+         if Libadalang.Analysis.Is_Null (Parent)
+           or else Libadalang.Analysis.Is_Null (Parent.Parent)
+         then
+            return "";
+         end if;
+         exit when Parent.Parent.Kind = Libadalang.Common.Ada_If_Stmt;
+         if Parent.Kind = Libadalang.Common.Ada_Stmt_List
+           and then Parent.Parent.Kind = Libadalang.Common.Ada_Handled_Stmts
+           and then not Libadalang.Analysis.Is_Null (Parent.Parent.Parent)
+           and then Parent.Parent.Parent.Kind in
+                      Libadalang.Common.Ada_Begin_Block
+                    | Libadalang.Common.Ada_Decl_Block
+         then
+            Parent := Parent.Parent.Parent.Parent;
+         else
+            return "";
+         end if;
+      end loop;
 
       declare
          Stmt : constant Libadalang.Analysis.If_Stmt :=
@@ -1992,6 +2007,57 @@ package body Adalang_Analyzer.Checks.Control_Flow is
       when others =>
          return "";
    end Enclosing_Bare_If_Guard;
+
+   --  Whether Node is "Flag := True;" or "Flag := False;": an assignment
+   --  that cannot raise.
+   function Is_Flag_Assignment
+     (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean is
+   begin
+      return Node.Kind = Libadalang.Common.Ada_Assign_Stmt
+        and then Node.As_Assign_Stmt.F_Dest.Kind =
+                   Libadalang.Common.Ada_Identifier
+        and then Canonical_Text (Node.As_Assign_Stmt.F_Expr) in
+                   "true" | "false";
+   exception
+      when others =>
+         return False;
+   end Is_Flag_Assignment;
+
+   --  When the statement after Node is "Flag := True;", the canonical text
+   --  of Flag, which then holds when the file is open: "begin Create
+   --  (Log, ...); Good_Log := True; exception when others => Good_Log :=
+   --  False; end; ... if Good_Log then ... Close (Log); end if;" (synth's
+   --  and ravenadm's dry-run reports); otherwise "".
+   function Success_Flag_Guard
+     (Node : Libadalang.Analysis.Ada_Node'Class) return String
+   is
+      List : constant Libadalang.Analysis.Ada_Node := Node.Parent;
+   begin
+      if Libadalang.Analysis.Is_Null (List)
+        or else List.Kind /= Libadalang.Common.Ada_Stmt_List
+      then
+         return "";
+      end if;
+      for I in 1 .. List.Children_Count - 1 loop
+         if List.Child (I) = Libadalang.Analysis.Ada_Node (Node) then
+            declare
+               Next : constant Libadalang.Analysis.Ada_Node :=
+                 List.Child (I + 1);
+            begin
+               if Is_Flag_Assignment (Next)
+                 and then Canonical_Text (Next.As_Assign_Stmt.F_Expr) = "true"
+               then
+                  return Canonical_Text (Next.As_Assign_Stmt.F_Dest);
+               end if;
+               return "";
+            end;
+         end if;
+      end loop;
+      return "";
+   exception
+      when others =>
+         return "";
+   end Success_Flag_Guard;
 
    --  Whole-subtree search used for the conservative loop-body fallback
    --  below: True when some statement anywhere under Node closes Decl,
@@ -2106,6 +2172,15 @@ package body Adalang_Analyzer.Checks.Control_Flow is
       --  Close already ran. False means it is open and unclosed.
    end record;
 
+   --  What was met so far, whatever the branch it was met in.
+   type Close_Events is record
+      Exposed  : Boolean := False;
+      --  A statement that can raise ran while the file was open, so that a
+      --  handler of an enclosing block can be entered with it open.
+      Bad_Exit : Boolean := False;
+      --  A return, raise or goto left the subprogram with the file open.
+   end record;
+
    function Merge (Left, Right : Close_Result) return Close_Result is
    begin
       if not Left.Can_Fall_Through then
@@ -2119,28 +2194,89 @@ package body Adalang_Analyzer.Checks.Control_Flow is
       end if;
    end Merge;
 
+   --  Whether one of Handlers is a "when others" handler, which every
+   --  exception raised in the statements it covers reaches.
+   function Has_Others_Handler
+     (Handlers : Libadalang.Analysis.Ada_Node_List) return Boolean is
+   begin
+      for Handler of Handlers loop
+         if Handler.Kind = Libadalang.Common.Ada_Exception_Handler then
+            for Choice of Handler.As_Exception_Handler.F_Handled_Exceptions
+            loop
+               if Choice.Kind = Libadalang.Common.Ada_Others_Designator then
+                  return True;
+               end if;
+            end loop;
+         end if;
+      end loop;
+      return False;
+   end Has_Others_Handler;
+
+   --  Whether Stmt, run while the file is open, cannot raise with it open:
+   --  a null statement, a label, "Flag := True;" or a close of the file.
+   --  Anything else could, so that a handler around it could be entered
+   --  with the file open; when nothing that can raise runs while the file
+   --  is open, an exception handled there comes from the open call or
+   --  from before it ("begin Open (F, In_File, Path); exception when
+   --  others => return ""; end;", adacovex's Go_Module_Path; "Create (F,
+   --  ...); Close (F); Create (F, ...); Close (F);", its VCS tests).
+   function Cannot_Raise_With_Open_File
+     (Stmt : Libadalang.Analysis.Ada_Node;
+      Decl : Libadalang.Analysis.Basic_Decl) return Boolean is
+   begin
+      if Stmt.Kind in Libadalang.Common.Ada_Null_Stmt
+                    | Libadalang.Common.Ada_Label
+        or else Is_Flag_Assignment (Stmt)
+      then
+         return True;
+      elsif Stmt.Kind = Libadalang.Common.Ada_Call_Stmt then
+         declare
+            Info : constant Resource_Call :=
+              Classify_Resource_Call (Stmt.As_Call_Stmt);
+         begin
+            return Info.Op = Closes_Resource and then Info.Decl = Decl;
+         end;
+      end if;
+      return False;
+   exception
+      when others =>
+         return False;
+   end Cannot_Raise_With_Open_File;
+
+   --  Raise_Caught: the statements are covered by a "when others" handler,
+   --  of an enclosing block or of the subprogram, that a raise statement
+   --  goes on in: the handler is interpreted on its own, and the raise
+   --  leaves nothing open by itself.
    function Interpret_Closure
-     (Node        : Libadalang.Analysis.Ada_Node'Class;
-      Decl        : Libadalang.Analysis.Basic_Decl;
-      Open_At     : Libadalang.Analysis.Ada_Node;
-      Open_Guard  : String;
-      Initial     : Boolean;
-      Bad_Exit    : in out Boolean) return Close_Result;
+     (Node         : Libadalang.Analysis.Ada_Node'Class;
+      Decl         : Libadalang.Analysis.Basic_Decl;
+      Open_At      : Libadalang.Analysis.Ada_Node;
+      Raise_Caught : Boolean;
+      Open_Guard   : String;
+      Initial      : Boolean;
+      Events       : in out Close_Events) return Close_Result;
 
    function Interpret_Closure_List
-     (List        : Libadalang.Analysis.Ada_Node'Class;
-      Decl        : Libadalang.Analysis.Basic_Decl;
-      Open_At     : Libadalang.Analysis.Ada_Node;
-      Open_Guard  : String;
-      Initial     : Boolean;
-      Bad_Exit    : in out Boolean) return Close_Result
+     (List         : Libadalang.Analysis.Ada_Node'Class;
+      Decl         : Libadalang.Analysis.Basic_Decl;
+      Open_At      : Libadalang.Analysis.Ada_Node;
+      Raise_Caught : Boolean;
+      Open_Guard   : String;
+      Initial      : Boolean;
+      Events       : in out Close_Events) return Close_Result
    is
       Result : Close_Result := (Can_Fall_Through => True, Safe => Initial);
    begin
       for I in 1 .. List.Children_Count loop
          exit when not Result.Can_Fall_Through;
+         if not Result.Safe
+           and then not Cannot_Raise_With_Open_File (List.Child (I), Decl)
+         then
+            Events.Exposed := True;
+         end if;
          Result := Interpret_Closure
-           (List.Child (I), Decl, Open_At, Open_Guard, Result.Safe, Bad_Exit);
+           (List.Child (I), Decl, Open_At, Raise_Caught,
+            Open_Guard, Result.Safe, Events);
       end loop;
       return Result;
    end Interpret_Closure_List;
@@ -2157,13 +2293,39 @@ package body Adalang_Analyzer.Checks.Control_Flow is
    --  do, so it cannot be captured by Merge alone (Merge is only about the
    --  state carried into whatever code follows this construct).
    function Interpret_Closure
-     (Node        : Libadalang.Analysis.Ada_Node'Class;
-      Decl        : Libadalang.Analysis.Basic_Decl;
-      Open_At     : Libadalang.Analysis.Ada_Node;
-      Open_Guard  : String;
-      Initial     : Boolean;
-      Bad_Exit    : in out Boolean) return Close_Result
+     (Node         : Libadalang.Analysis.Ada_Node'Class;
+      Decl         : Libadalang.Analysis.Basic_Decl;
+      Open_At      : Libadalang.Analysis.Ada_Node;
+      Raise_Caught : Boolean;
+      Open_Guard   : String;
+      Initial      : Boolean;
+      Events       : in out Close_Events) return Close_Result
    is
+      --  Whether Cond is false only while the file is not open: Is_Open of
+      --  it, the guard of the open, or "A and then B" of two such ("if
+      --  Open_Ok and then Is_Open (F) then Close (F); end if;", adacovex's
+      --  Read_Settings).
+      function Is_Guard (Cond : Libadalang.Analysis.Expr) return Boolean is
+      begin
+         if Guards_Is_Open (Cond, Decl)
+           or else (Open_Guard /= ""
+                    and then Canonical_Text (Cond) = Open_Guard)
+         then
+            return True;
+         elsif Cond.Kind = Libadalang.Common.Ada_Paren_Expr then
+            return Is_Guard (Cond.As_Paren_Expr.F_Expr);
+         elsif Cond.Kind = Libadalang.Common.Ada_Bin_Op
+           and then Cond.As_Bin_Op.F_Op.Kind in Libadalang.Common.Ada_Op_And_Then
+                                              | Libadalang.Common.Ada_Op_And
+         then
+            return Is_Guard (Cond.As_Bin_Op.F_Left)
+              and then Is_Guard (Cond.As_Bin_Op.F_Right);
+         end if;
+         return False;
+      exception
+         when others =>
+            return False;
+      end Is_Guard;
    begin
       if Libadalang.Analysis.Is_Null (Node) then
          return (True, Initial);
@@ -2181,11 +2343,15 @@ package body Adalang_Analyzer.Checks.Control_Flow is
       end if;
 
       case Node.Kind is
+         when Libadalang.Common.Ada_Raise_Stmt =>
+            Events.Bad_Exit := Events.Bad_Exit
+              or else (not Initial and then not Raise_Caught);
+            return (False, Initial);
+
          when Libadalang.Common.Ada_Return_Stmt
             | Libadalang.Common.Ada_Extended_Return_Stmt
-            | Libadalang.Common.Ada_Raise_Stmt
             | Libadalang.Common.Ada_Goto_Stmt =>
-            Bad_Exit := Bad_Exit or else not Initial;
+            Events.Bad_Exit := Events.Bad_Exit or else not Initial;
             return (False, Initial);
 
          when Libadalang.Common.Ada_If_Stmt =>
@@ -2193,40 +2359,33 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                Stmt        : constant Libadalang.Analysis.If_Stmt :=
                  Node.As_If_Stmt;
                Then_Result : constant Close_Result := Interpret_Closure_List
-                 (Stmt.F_Then_Stmts, Decl, Open_At, Open_Guard, Initial,
-                  Bad_Exit);
+                 (Stmt.F_Then_Stmts, Decl, Open_At, Raise_Caught,
+                  Open_Guard, Initial, Events);
             begin
-               if Libadalang.Analysis.Is_Null (Stmt.F_Else_Part)
-                 and then Stmt.F_Alternatives.Children_Count = 0
-                 and then Then_Result.Can_Fall_Through
-                 and then Then_Result.Safe
-                 and then (Guards_Is_Open (Stmt.F_Cond_Expr, Decl)
-                           or else
-                             (Open_Guard /= ""
-                              and then Canonical_Text (Stmt.F_Cond_Expr) =
-                                Open_Guard))
-               then
-                  return Then_Result;
-               end if;
-
                declare
+                  --  When the condition is a guard, the file is not open
+                  --  where it is false: in the elsif and else parts, or
+                  --  after the statement when there are none ("if Full
+                  --  then ... Delete (T); else ... end if;", aflex's NTOD).
+                  Otherwise : constant Boolean :=
+                    Initial or else Is_Guard (Stmt.F_Cond_Expr);
                   Result : Close_Result := Then_Result;
                begin
                   for Alt of Stmt.F_Alternatives loop
                      Result := Merge
                        (Result,
                         Interpret_Closure_List
-                          (Alt.F_Stmts, Decl, Open_At, Open_Guard, Initial,
-                           Bad_Exit));
+                          (Alt.F_Stmts, Decl, Open_At, Raise_Caught,
+                           Open_Guard, Otherwise, Events));
                   end loop;
                   if Libadalang.Analysis.Is_Null (Stmt.F_Else_Part) then
-                     Result := Merge (Result, (True, Initial));
+                     Result := Merge (Result, (True, Otherwise));
                   else
                      Result := Merge
                        (Result,
                         Interpret_Closure_List
-                          (Stmt.F_Else_Part.F_Stmts, Decl, Open_At,
-                           Open_Guard, Initial, Bad_Exit));
+                          (Stmt.F_Else_Part.F_Stmts, Decl, Open_At, Raise_Caught,
+                           Open_Guard, Otherwise, Events));
                   end if;
                   return Result;
                end;
@@ -2240,8 +2399,8 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                for Alt of Node.As_Case_Stmt.F_Alternatives loop
                   declare
                      Branch : constant Close_Result := Interpret_Closure_List
-                       (Alt.F_Stmts, Decl, Open_At, Open_Guard, Initial,
-                        Bad_Exit);
+                       (Alt.F_Stmts, Decl, Open_At, Raise_Caught,
+                        Open_Guard, Initial, Events);
                   begin
                      if First then
                         Result := Branch;
@@ -2254,10 +2413,47 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                return Result;
             end;
 
-         when Libadalang.Common.Ada_Decl_Block =>
-            return Interpret_Closure_List
-              (Node.As_Decl_Block.F_Stmts.F_Stmts, Decl, Open_At, Open_Guard,
-               Initial, Bad_Exit);
+         when Libadalang.Common.Ada_Decl_Block
+            | Libadalang.Common.Ada_Begin_Block =>
+            --  The statements, then each handler of the block: the state
+            --  after the block is that of its statements merged with that
+            --  of each handler that completes. A handler is entered with the
+            --  file open when a statement that can raise runs while it is
+            --  open ("Open (F, ...); begin ... Close (F); return X; exception
+            --  when others => Close (F); raise; end;", json-ada's From_File
+            --  in adi2), and only then. A raise in the statements of a block
+            --  with a "when others" handler goes on in that handler
+            --  (ravenadm's prescan_ports_tree), and nothing raised there
+            --  reaches an enclosing handler.
+            declare
+               Handled : constant Libadalang.Analysis.Handled_Stmts :=
+                 (if Node.Kind = Libadalang.Common.Ada_Decl_Block
+                  then Node.As_Decl_Block.F_Stmts
+                  else Node.As_Begin_Block.F_Stmts);
+               Has_Others : constant Boolean :=
+                 Has_Others_Handler (Handled.F_Exceptions);
+               Inner : Close_Events;
+               Result : Close_Result := Interpret_Closure_List
+                 (Handled.F_Stmts, Decl, Open_At,
+                  Raise_Caught or else Has_Others,
+                  Open_Guard, Initial, Inner);
+            begin
+               Events.Bad_Exit := Events.Bad_Exit or else Inner.Bad_Exit;
+               Events.Exposed := Events.Exposed
+                 or else (Inner.Exposed and then not Has_Others);
+               for Handler of Handled.F_Exceptions loop
+                  if Handler.Kind = Libadalang.Common.Ada_Exception_Handler
+                  then
+                     Result := Merge
+                       (Result,
+                        Interpret_Closure_List
+                          (Handler.As_Exception_Handler.F_Stmts, Decl,
+                           Open_At, Raise_Caught,
+                           Open_Guard, not Inner.Exposed, Events));
+                  end if;
+               end loop;
+               return Result;
+            end;
 
          when Libadalang.Common.Ada_While_Loop_Stmt
             | Libadalang.Common.Ada_Loop_Stmt
@@ -2319,8 +2515,8 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                     Node.Kind = Libadalang.Common.Ada_Loop_Stmt
                       or else Provably_Nonempty_For_Loop (Node);
                   First : constant Close_Result := Interpret_Closure_List
-                    (Body_Stmts, Decl, Open_At, Open_Guard, Initial,
-                     Bad_Exit);
+                    (Body_Stmts, Decl, Open_At, Raise_Caught,
+                     Open_Guard, Initial, Events);
                begin
                   if not First.Can_Fall_Through then
                      if Guaranteed_At_Least_Once then
@@ -2347,8 +2543,8 @@ package body Adalang_Analyzer.Checks.Control_Flow is
 
                   declare
                      Second : constant Close_Result := Interpret_Closure_List
-                       (Body_Stmts, Decl, Open_At, Open_Guard, First.Safe,
-                        Bad_Exit);
+                       (Body_Stmts, Decl, Open_At, Raise_Caught,
+                        Open_Guard, First.Safe, Events);
                      One_Or_More : constant Close_Result :=
                        (if Second.Can_Fall_Through
                         then (True, Second.Safe)
@@ -2378,20 +2574,26 @@ package body Adalang_Analyzer.Checks.Control_Flow is
    --  separately and conservatively (Initial => False: an exception could
    --  strike between Open and Close), every exception handler -- the same
    --  two-pass structure Uninitialized_Output uses for its own all-paths
-   --  check.
+   --  check. A raise in the body of a subprogram with a "when others"
+   --  handler goes on in that handler, checked on its own ("Open (F, ...);
+   --  if Bad then raise Error; end if; Close (F); exception when others =>
+   --  if Is_Open (F) then Close (F); end if; raise;").
    procedure Check_Closed_On_Every_Path
      (Unit       : Libadalang.Analysis.Analysis_Unit;
       Subprogram : Libadalang.Analysis.Subp_Body;
       Decl       : Libadalang.Analysis.Basic_Decl;
       Open_At    : Libadalang.Analysis.Ada_Node)
    is
-      Open_Guard    : constant String := Enclosing_Bare_If_Guard (Open_At);
-      Bad_Exit      : Boolean := False;
+      If_Guard      : constant String := Enclosing_Bare_If_Guard (Open_At);
+      Open_Guard    : constant String :=
+        (if If_Guard /= "" then If_Guard else Success_Flag_Guard (Open_At));
+      Events        : Close_Events;
       Body_Result   : constant Close_Result := Interpret_Closure_List
-        (Subprogram.F_Stmts.F_Stmts, Decl, Open_At, Open_Guard, True,
-         Bad_Exit);
+        (Subprogram.F_Stmts.F_Stmts, Decl, Open_At,
+         Has_Others_Handler (Subprogram.F_Stmts.F_Exceptions),
+         Open_Guard, True, Events);
       Report_Needed : Boolean :=
-        Bad_Exit
+        Events.Bad_Exit
           or else (Body_Result.Can_Fall_Through
                     and then not Body_Result.Safe);
    begin
@@ -2399,13 +2601,13 @@ package body Adalang_Analyzer.Checks.Control_Flow is
          for Handler of Subprogram.F_Stmts.F_Exceptions loop
             if Handler.Kind = Libadalang.Common.Ada_Exception_Handler then
                declare
-                  Handler_Bad_Exit : Boolean := False;
+                  Handler_Events   : Close_Events;
                   Handler_Result   : constant Close_Result :=
                     Interpret_Closure_List
-                      (Handler.As_Exception_Handler.F_Stmts, Decl, Open_At,
-                       Open_Guard, False, Handler_Bad_Exit);
+                      (Handler.As_Exception_Handler.F_Stmts, Decl, Open_At, False,
+                       Open_Guard, False, Handler_Events);
                begin
-                  if Handler_Bad_Exit
+                  if Handler_Events.Bad_Exit
                     or else (Handler_Result.Can_Fall_Through
                              and then not Handler_Result.Safe)
                   then
