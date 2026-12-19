@@ -1191,12 +1191,59 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                            --  the target ("Locked := True; <loop that can
                            --  raise>; Locked := False;" with "when
                            --  Constraint_Error => if Locked then Release";
-                           --  Ironclad's Memory.MMU, FP-191). Asked only
-                           --  once a later write is found to overwrite.
+                           --  Ironclad's Memory.MMU, FP-191), or completes
+                           --  with the value still there
+                           --  (Handler_Keeps_Value). Asked only once a
+                           --  later write is found to overwrite.
                            function Read_By_Handler return Boolean is
                               Can_Raise : Boolean := False;
                               Walk      : Libadalang.Analysis.Ada_Node :=
                                 List.Parent;
+
+                              --  Whether Handler, of the handled statements
+                              --  Handled, can complete with the target as
+                              --  Stmt left it, for something after to read:
+                              --  it neither raises nor writes the target
+                              --  first, and the value outlives it. After a
+                              --  handler of an inner block, the code after
+                              --  the block runs; after one of the body
+                              --  itself, or a return, the caller reads a
+                              --  target that is not local, an out
+                              --  parameter ("OK := False; Open (...); ...;
+                              --  OK := True; exception when others =>
+                              --  <close>", adacovex's Copy_File, acx-A).
+                              function Handler_Keeps_Value
+                                (Handler : Libadalang.Analysis
+                                   .Exception_Handler;
+                                 Handled : Libadalang.Analysis.Ada_Node)
+                                 return Boolean
+                              is
+                                 Of_Body : constant Boolean :=
+                                   not Libadalang.Analysis.Is_Null
+                                     (Handled.Parent)
+                                   and then Handled.Parent.Kind in
+                                     Libadalang.Common.Ada_Body_Node;
+                              begin
+                                 if Of_Body and then Target_Is_Local then
+                                    return False;
+                                 end if;
+                                 for Handler_Stmt of Handler.F_Stmts loop
+                                    if Handler_Stmt.Kind =
+                                      Libadalang.Common.Ada_Raise_Stmt
+                                      or else Data_Flow.Same_Assigned_Target
+                                        (Stmt, Handler_Stmt)
+                                    then
+                                       return False;
+                                    elsif Handler_Stmt.Kind in
+                                      Libadalang.Common.Ada_Return_Stmt
+                                      | Libadalang.Common
+                                          .Ada_Extended_Return_Stmt
+                                    then
+                                       return not Target_Is_Local;
+                                    end if;
+                                 end loop;
+                                 return True;
+                              end Handler_Keeps_Value;
                            begin
                               for J in I + 1 .. Overwrite loop
                                  if not Statement_Cannot_Raise
@@ -1221,9 +1268,12 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                                     loop
                                        if Handler.Kind =
                                          Libadalang.Common.Ada_Exception_Handler
-                                         and then Data_Flow
-                                           .Reads_Assigned_Target
-                                             (Handler, Assignment)
+                                         and then
+                                           (Data_Flow.Reads_Assigned_Target
+                                              (Handler, Assignment)
+                                            or else Handler_Keeps_Value
+                                              (Handler.As_Exception_Handler,
+                                               Walk))
                                        then
                                           return True;
                                        end if;

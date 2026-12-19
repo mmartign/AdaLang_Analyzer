@@ -5,6 +5,32 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `Overwritten_Assignment` no longer reports a value set before
+  statements that can raise when an exception handler completes without
+  raising again or writing it. The value then outlives the handler: the
+  caller reads it when the target is an out parameter or an object
+  declared outside the subprogram and the handler is one of the body
+  (`OK := False; Open (...); ...; OK := True;` with a handler that only
+  closes the files), and the code after the block reads it when the
+  handler is one of an inner block (FP-204). On the ten corpora, one
+  finding of Tokeneer goes (`File.GetInteger`, `Item := 0;`, in its two
+  lanes that run the check), and nothing else changes; on the
+  repositories of the sweeps, one goes (adacovex's `Copy_File`).
+- `Uninitialized_Output` interprets a block without declarations
+  (`begin ... exception ... end;`), which it skipped: an out parameter
+  that the statements of the block set, and each of its handlers too, is
+  set after it (FP-205). It also looks at the handlers of a block with
+  declarations, which it did not: such a block no longer sets an out
+  parameter when one of its handlers can complete without setting it,
+  and a return in a handler of an inner block before the parameter is
+  set is reported (FP-206). On the ten corpora no finding changes; on
+  the repositories of the sweeps (24 GitHub repositories, coreboot,
+  Ironclad, adacovex) 11 findings go, each in two lanes, and none comes.
+
 ## [1.20.1] - 2026-12-13
 
 More of what is known survives a call under `--verify`: an object

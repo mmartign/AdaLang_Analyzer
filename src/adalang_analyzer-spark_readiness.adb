@@ -2323,6 +2323,26 @@ package body Adalang_Analyzer.SPARK_Readiness is
          return True;
    end Writes_Part_Of;
 
+   --  True when the statements of List set Param before the first one that
+   --  can raise an exception (Flow_Eval.Statement_Cannot_Raise): "Count :=
+   --  0;" first, then a loop that can raise (Ironclad's IPC.Futex.Wake and
+   --  Sound.Get_Audio_Device_Limits, FP-192). A handler of List's
+   --  statements starts from there.
+   function Set_Before_Any_Raise
+     (List  : Libadalang.Analysis.Ada_Node'Class;
+      Param : Libadalang.Analysis.Param_Spec;
+      Name  : String) return Boolean is
+   begin
+      for Stmt of List.Children loop
+         if not Statement_Cannot_Raise (Stmt) then
+            return False;
+         elsif Statement_Writes_Parameter (Stmt, Param, Name) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Set_Before_Any_Raise;
+
    function Interpret_Initialization
      (Node        : Libadalang.Analysis.Ada_Node'Class;
       Param       : Libadalang.Analysis.Param_Spec;
@@ -2480,13 +2500,48 @@ package body Adalang_Analyzer.SPARK_Readiness is
                return Result;
             end;
 
-         when Libadalang.Common.Ada_Decl_Block =>
-            return Interpret_List
-              (Node.As_Decl_Block.F_Stmts.F_Stmts, Param, Name,
-               Initial
-               or else Declarations_Write_Parameter
-                         (Node.As_Decl_Block.F_Decls.F_Decls, Param, Name),
-               Bad_Return, Exits);
+         when Libadalang.Common.Ada_Decl_Block
+            | Libadalang.Common.Ada_Begin_Block =>
+            --  A block, with or without declarations: its statements, and
+            --  each of its handlers, which runs for an exception the
+            --  statements raise and starts from what is set before
+            --  anything in them can raise. The block completes by either.
+            --  "begin Skip_Line (F); Close (F); Success := True; exception
+            --  when others => Close (F); Success := False; end;" sets
+            --  Success (adacovex's Parse_And_Cache_HLR, acx-B); a handler
+            --  that returns or falls through without setting Param leaves
+            --  it unset. An exception of the declarations is not handled
+            --  here.
+            declare
+               Handled       : constant Libadalang.Analysis.Handled_Stmts :=
+                 (if Node.Kind = Libadalang.Common.Ada_Decl_Block
+                  then Node.As_Decl_Block.F_Stmts
+                  else Node.As_Begin_Block.F_Stmts);
+               Start         : constant Boolean :=
+                 Initial
+                 or else
+                   (Node.Kind = Libadalang.Common.Ada_Decl_Block
+                    and then Declarations_Write_Parameter
+                               (Node.As_Decl_Block.F_Decls.F_Decls, Param,
+                                Name));
+               Result        : Init_Result := Interpret_List
+                 (Handled.F_Stmts, Param, Name, Start, Bad_Return, Exits);
+               Handler_Start : constant Boolean :=
+                 Start
+                 or else Set_Before_Any_Raise (Handled.F_Stmts, Param, Name);
+            begin
+               for Handler of Handled.F_Exceptions loop
+                  if Handler.Kind = Libadalang.Common.Ada_Exception_Handler
+                  then
+                     Result := Merge
+                       (Result,
+                        Interpret_List
+                          (Handler.As_Exception_Handler.F_Stmts, Param, Name,
+                           Handler_Start, Bad_Return, Exits));
+                  end if;
+               end loop;
+               return Result;
+            end;
 
          when Libadalang.Common.Ada_For_Loop_Stmt =>
             --  Two distinct, narrow proofs that a for-loop unconditionally
@@ -3323,29 +3378,15 @@ package body Adalang_Analyzer.SPARK_Readiness is
         (Subprogram.F_Stmts.F_Stmts, Param, Name, By_Declarations,
          Bad_Return);
 
-      --  True when the statements set Param before the first one that can
-      --  raise an exception (Flow_Eval.Statement_Cannot_Raise): "Count :=
-      --  0;" first, then a loop that can raise (Ironclad's IPC.Futex.Wake
-      --  and Sound.Get_Audio_Device_Limits, FP-192).
-      function Set_Before_Any_Raise return Boolean is
-      begin
-         for Stmt of Subprogram.F_Stmts.F_Stmts loop
-            if not Statement_Cannot_Raise (Stmt) then
-               return False;
-            elsif Statement_Writes_Parameter (Stmt, Param, Name) then
-               return True;
-            end if;
-         end loop;
-         return False;
-      end Set_Before_Any_Raise;
-
       --  What a handler starts from: the handler runs only for an exception
       --  raised by the statements, after the declarations are done, so
       --  Param is set there if the declarations set it or the statements
       --  do before anything can raise (FP-192).
       Handler_Start : constant Boolean :=
         Subprogram.F_Stmts.F_Exceptions.Children_Count > 0
-        and then (By_Declarations or else Set_Before_Any_Raise);
+        and then (By_Declarations
+                  or else Set_Before_Any_Raise
+                            (Subprogram.F_Stmts.F_Stmts, Param, Name));
    begin
       for Handler of Subprogram.F_Stmts.F_Exceptions loop
          declare
