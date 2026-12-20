@@ -1573,6 +1573,77 @@ package body Adalang_Analyzer.Checks.Data_Flow is
             return (Kind => Unknown_Access,
                     Node => Libadalang.Analysis.Ada_Node (Call));
       end Default_Access;
+
+      --  What the parts of Node do to Decl first, in the order of the text.
+      function Access_In_Parts return Access_Result is
+      begin
+         for I in 1 .. Node.Children_Count loop
+            declare
+               Child : constant Libadalang.Analysis.Ada_Node := Node.Child (I);
+            begin
+               --  A nested subprogram or entry body is a declaration: it is
+               --  elaborated, not executed, at its own textual position, so
+               --  a read or write inside it does not happen "here" the way a
+               --  statement does. This plain pre-order walk has no notion of
+               --  actual call order, so without this exclusion a read deep
+               --  inside a nested body declared earlier in the enclosing
+               --  declarative part -- but only ever called later, after Decl
+               --  is genuinely initialized by a statement of the enclosing
+               --  subprogram itself -- would be mistaken for happening
+               --  before that initialization (observed in the wild: AWS.
+               --  Headers.Values.Split's nested To_Set calls Next_Value,
+               --  whose out-mode formals initialize To_Set's own locals,
+               --  before ever invoking its own nested Element, which reads
+               --  them as up-level references; Element's declaration,
+               --  though, textually precedes that Next_Value call). This
+               --  trades away detecting a genuine read through a nested body
+               --  invoked before Decl's initialization -- unrecognized here,
+               --  not soundly ruled out -- for not flagging the common,
+               --  correct case; consistent with this project's general bias
+               --  toward fewer false positives. An expression function is
+               --  such a body too (FP-146: Alire's Is_Valid_Choice, which
+               --  reads an up-level object the procedure that calls it has
+               --  set by then), and so is a task body, which runs once the
+               --  task is activated. A call of a nested subprogram, here,
+               --  is followed into its body (Nested_Call_Access). The aspects
+               --  of a subprogram, entry or type declaration are not
+               --  evaluated where it is declared either: Pre, Post and
+               --  predicates are evaluated where it is called or checked,
+               --  and Global and Depends never (qoi's "procedure Pop ...
+               --  with Pre => P in Data'Range" before P is set, libkeccak's
+               --  "Global => (Output => (Aba, ...))", FP-170). Nor is the
+               --  default expression of a formal: a call that gives the
+               --  formal no actual evaluates it (Default_Access, FP-179).
+               if Libadalang.Analysis.Is_Null (Child)
+                 or else
+                   (Child.Kind not in Libadalang.Common.Ada_Base_Subp_Body
+                      | Libadalang.Common.Ada_Entry_Body
+                      | Libadalang.Common.Ada_Task_Body
+                    and then not
+                      (Child.Kind = Libadalang.Common.Ada_Aspect_Spec
+                       and then Node.Kind in
+                         Libadalang.Common.Ada_Basic_Subp_Decl
+                         | Libadalang.Common.Ada_Base_Type_Decl)
+                    and then not
+                      (Node.Kind = Libadalang.Common.Ada_Param_Spec
+                       and then Child =
+                         Libadalang.Analysis.Ada_Node
+                           (Node.As_Param_Spec.F_Default_Expr)))
+               then
+                  declare
+                     Result : constant Access_Result :=
+                       First_Access_At (Child, Decl, After, Depth);
+                  begin
+                     if Result.Kind /= No_Access then
+                        return Result;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+
+         return (Kind => No_Access, Node => Libadalang.Analysis.No_Ada_Node);
+      end Access_In_Parts;
    begin
       if Libadalang.Analysis.Is_Null (Node) then
          return (Kind => No_Access, Node => Libadalang.Analysis.No_Ada_Node);
@@ -1745,6 +1816,17 @@ package body Adalang_Analyzer.Checks.Data_Flow is
                               Node => Libadalang.Analysis.Ada_Node (Node));
                   end if;
                end;
+
+               --  An actual can be a call with Decl as an out actual, and
+               --  read Decl after it: "Assert (Parse ("git(1)", Name,
+               --  Section) and then Section = 1, ...)" (aclida; FP-217).
+               declare
+                  Result : constant Access_Result := Access_In_Parts;
+               begin
+                  if Result.Kind in Write_Access | Unknown_Access then
+                     return Result;
+                  end if;
+               end;
                return (Kind => Read_Access,
                         Node => Libadalang.Analysis.Ada_Node (Node));
             end if;
@@ -1770,72 +1852,7 @@ package body Adalang_Analyzer.Checks.Data_Flow is
          end if;
       end if;
 
-      for I in 1 .. Node.Children_Count loop
-         declare
-            Child : constant Libadalang.Analysis.Ada_Node := Node.Child (I);
-         begin
-            --  A nested subprogram or entry body is a declaration: it is
-            --  elaborated, not executed, at its own textual position, so
-            --  a read or write inside it does not happen "here" the way a
-            --  statement does. This plain pre-order walk has no notion of
-            --  actual call order, so without this exclusion a read deep
-            --  inside a nested body declared earlier in the enclosing
-            --  declarative part -- but only ever called later, after Decl
-            --  is genuinely initialized by a statement of the enclosing
-            --  subprogram itself -- would be mistaken for happening
-            --  before that initialization (observed in the wild: AWS.
-            --  Headers.Values.Split's nested To_Set calls Next_Value,
-            --  whose out-mode formals initialize To_Set's own locals,
-            --  before ever invoking its own nested Element, which reads
-            --  them as up-level references; Element's declaration,
-            --  though, textually precedes that Next_Value call). This
-            --  trades away detecting a genuine read through a nested body
-            --  invoked before Decl's initialization -- unrecognized here,
-            --  not soundly ruled out -- for not flagging the common,
-            --  correct case; consistent with this project's general bias
-            --  toward fewer false positives. An expression function is
-            --  such a body too (FP-146: Alire's Is_Valid_Choice, which
-            --  reads an up-level object the procedure that calls it has
-            --  set by then), and so is a task body, which runs once the
-            --  task is activated. A call of a nested subprogram, here,
-            --  is followed into its body (Nested_Call_Access). The aspects
-            --  of a subprogram, entry or type declaration are not
-            --  evaluated where it is declared either: Pre, Post and
-            --  predicates are evaluated where it is called or checked,
-            --  and Global and Depends never (qoi's "procedure Pop ...
-            --  with Pre => P in Data'Range" before P is set, libkeccak's
-            --  "Global => (Output => (Aba, ...))", FP-170). Nor is the
-            --  default expression of a formal: a call that gives the
-            --  formal no actual evaluates it (Default_Access, FP-179).
-            if Libadalang.Analysis.Is_Null (Child)
-              or else
-                (Child.Kind not in Libadalang.Common.Ada_Base_Subp_Body
-                   | Libadalang.Common.Ada_Entry_Body
-                   | Libadalang.Common.Ada_Task_Body
-                 and then not
-                   (Child.Kind = Libadalang.Common.Ada_Aspect_Spec
-                    and then Node.Kind in
-                      Libadalang.Common.Ada_Basic_Subp_Decl
-                      | Libadalang.Common.Ada_Base_Type_Decl)
-                 and then not
-                   (Node.Kind = Libadalang.Common.Ada_Param_Spec
-                    and then Child =
-                      Libadalang.Analysis.Ada_Node
-                        (Node.As_Param_Spec.F_Default_Expr)))
-            then
-               declare
-                  Result : constant Access_Result :=
-                    First_Access_At (Child, Decl, After, Depth);
-               begin
-                  if Result.Kind /= No_Access then
-                     return Result;
-                  end if;
-               end;
-            end if;
-         end;
-      end loop;
-
-      return (Kind => No_Access, Node => Libadalang.Analysis.No_Ada_Node);
+      return Access_In_Parts;
    end First_Access_At;
 
    function First_Access

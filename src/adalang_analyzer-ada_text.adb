@@ -5,6 +5,7 @@
 --  SPDX-License-Identifier: GPL-3.0-or-later
 
 with Ada.Characters.Latin_1;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
 with Libadalang.Common;
@@ -306,5 +307,12 @@ package body Adalang_Analyzer.Ada_Text is
       when others =>
          return 0;
    end Prefix_Actual_Count;
+
+   function Is_Discard_Name (Canonical_Name : String) return Boolean is
+     (Ada.Strings.Fixed.Index (Canonical_Name, "discard") > 0
+      or else Ada.Strings.Fixed.Index (Canonical_Name, "dummy") > 0
+      or else Ada.Strings.Fixed.Index (Canonical_Name, "ignore") > 0
+      or else Ada.Strings.Fixed.Index (Canonical_Name, "junk") > 0
+      or else Ada.Strings.Fixed.Index (Canonical_Name, "unused") > 0);
 
 end Adalang_Analyzer.Ada_Text;

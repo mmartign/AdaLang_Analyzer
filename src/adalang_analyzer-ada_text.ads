@@ -77,4 +77,9 @@ package Adalang_Analyzer.Ada_Text is
    --  Embedded's "i2c_ptr.read (addr, IOCON, err)" paired err with the
    --  third formal, the in formal reg, instead of the fourth, error).
 
+   function Is_Discard_Name (Canonical_Name : String) return Boolean;
+   --  Whether an object of this name, in canonical spelling, is declared
+   --  not to be used: the name contains discard, dummy, ignore, junk or
+   --  unused, as in GNAT's own unused-entity warnings (FP-075, FP-221).
+
 end Adalang_Analyzer.Ada_Text;

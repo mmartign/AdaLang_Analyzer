@@ -59,6 +59,45 @@ and versioning follows [Semantic Versioning](https://semver.org/).
   the return statement (FP-214, open).
 - `Same_Operand` no longer reports `F /= F` or `F = F` of a
   floating-point `F`, the test for a NaN (FP-211).
+- A real literal is zero, or one, by its digits. One closer to zero than
+  the precision of `Long_Long_Float` was taken for zero, and one that
+  rounds to 1.0 for one: `X / 1.0e-20` was a `Division_By_Zero`, a
+  definite error of `--recommended` and `--verify`, `X + 1.0E-161` an
+  `Ineffective_Operation` and `X * 1.0e-25` a `Constant_Result_Operation`
+  (FP-215).
+- `Post => False` of a subprogram with a precondition, a proof by
+  contradiction that the precondition cannot hold, is no longer a
+  `Known_Postcondition_Failure` nor a definite error: it is proved where
+  the facts at the exit contradict each other, and unproved otherwise
+  (FP-216). Without a precondition it is still an error.
+- `Uninitialized_Read` sees that an actual of a call sets a variable
+  before it reads it: `Check (Parse (Text, N) and then N = 1);`, `Parse`
+  having `N` as an out parameter (FP-217).
+- `Uninitialized_Output` sees an out parameter set by a function called
+  in the expression of a return, assignment, `if`, `case` or `exit`
+  statement (`return Inner (S, N);`), in the parts of it that are always
+  evaluated, and an array set by a `for` loop over its range inside a
+  loop that an `exit` statement leaves after it (FP-218).
+- `Unclosed_File_Handle` takes a handler of the subprogram for entered
+  with the file open only when a statement that can raise runs while it
+  is, as for the handlers of a block: not after `Create (F, ...);
+  Close (F);` (FP-219).
+- `Global_Contract_Mismatch` and `Missing_Global_Contract` do not take a
+  constant whose value is a call of a function with `Global => null` for
+  a global (FP-220).
+- `Unused_Variable` leaves out the names that say an object is not to be
+  used, those with `discard`, `dummy`, `ignore`, `junk` or `unused` in
+  them, as GNAT does (FP-221).
+- `Unused_With_Clause` does not report a clause of a library unit's
+  declaration that only its body needs, the body having none of its own
+  for that unit (FP-222).
+- `--verify` and `--recommended` no longer take gigabytes of memory for
+  expression functions that use their formals several times and call each
+  other: a formula longer than a million characters is given up, with the
+  reason `term-too-large`. On a library of aclida, `--recommended` takes
+  4 seconds and 0.3 gigabytes where it took 284 seconds and 11 gigabytes.
+  The limit is on the size of a formula and not on the time spent on it:
+  `--verify` still does not end in half an hour on that library.
 
 ## [1.20.1] - 2026-12-13
 

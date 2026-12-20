@@ -22,9 +22,6 @@ package Adalang_Analyzer.Flow_Eval is
 
    use Adalang_Analyzer.Flow_Domain;
 
-   Floating_Zero_Tolerance : constant Long_Long_Float :=
-     Long_Long_Float'Model_Epsilon;
-
    procedure Assume_Component_Subtypes (Enabled : Boolean);
    --  Whether an element of an array is taken to be a value of the subtype
    --  of the array's components, at whatever index it is read: in SPARK

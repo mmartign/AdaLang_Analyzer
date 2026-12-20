@@ -4,10 +4,12 @@
 --
 --  SPDX-License-Identifier: GPL-3.0-or-later
 
+with Ada.Characters.Handling;
 with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Containers.Indefinite_Vectors;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Strings.Hash;
 with Ada.Exceptions;
@@ -1736,6 +1738,49 @@ package body Adalang_Analyzer.Flow_Eval is
       end;
    end Integer_Value;
 
+   --  True when Text, a real literal, is exactly Value, 0 or 1. Told from
+   --  its digits: the value a floating-point type holds is 0.0 for
+   --  "1.0E-400" and 1.0 for "1.000_000_000_000_000_000_1", and neither is
+   --  ("X / 1.0e-20" is no division by zero, "X + 1.0E-161" no identity;
+   --  FP-215). "10.0E-1" is not taken for one.
+   function Is_Exact_Real (Text : String; Value : Character) return Boolean
+   is
+      Digit_Text : constant String :=
+        Ada.Characters.Handling.To_Lower
+          (Numeric_Literals.Strip_Underscores (Text));
+      Open  : constant Natural := Ada.Strings.Fixed.Index (Digit_Text, "#");
+      Close : constant Natural :=
+        (if Open = 0 then 0
+         else Ada.Strings.Fixed.Index
+                (Digit_Text (Open + 1 .. Digit_Text'Last), "#"));
+      --  The digits are between the number signs of a based literal, and
+      --  before the exponent of a decimal one.
+      First : constant Positive :=
+        (if Open = 0 then Digit_Text'First else Open + 1);
+      After : constant Natural :=
+        (if Open = 0 then Ada.Strings.Fixed.Index (Digit_Text, "e")
+         else Close);
+      Last  : constant Natural :=
+        (if After = 0 then Digit_Text'Last else After - 1);
+      Point : constant Natural :=
+        Ada.Strings.Fixed.Index (Digit_Text (First .. Last), ".");
+   begin
+      if Point <= First or else (Open /= 0 and then Close = 0) then
+         return False;
+      end if;
+      return Digit_Text (Point - 1) = Value
+        and then (for all Char of Digit_Text (First .. Point - 2) =>
+                    Char = '0')
+        and then (for all Char of Digit_Text (Point + 1 .. Last) =>
+                    Char = '0')
+        and then
+          (Value = '0'
+           or else After = 0
+           or else (for all Char of
+                      Digit_Text (After + 1 .. Digit_Text'Last) =>
+                        Char not in '1' .. '9'));
+   end Is_Exact_Real;
+
    function Is_Static_Zero
      (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean
    is
@@ -1751,17 +1796,7 @@ package body Adalang_Analyzer.Flow_Eval is
 
       case Node.Kind is
          when Libadalang.Common.Ada_Real_Literal =>
-            declare
-               Value : constant Long_Long_Float :=
-                 Long_Long_Float'Value
-                   (Numeric_Literals.Strip_Underscores
-                      (Ada_Text.Node_Text (Node)));
-            begin
-               return abs Value <= Floating_Zero_Tolerance;
-            exception
-               when others =>
-                  return False;
-            end;
+            return Is_Exact_Real (Ada_Text.Node_Text (Node), '0');
 
          when Libadalang.Common.Ada_Paren_Expr =>
             return Is_Static_Zero (Node.As_Paren_Expr.F_Expr);
@@ -1792,12 +1827,7 @@ package body Adalang_Analyzer.Flow_Eval is
          return False;
       end if;
 
-      return Long_Long_Float'Value
-        (Numeric_Literals.Strip_Underscores (Ada_Text.Node_Text (Node))) =
-        1.0;
-   exception
-      when others =>
-         return False;
+      return Is_Exact_Real (Ada_Text.Node_Text (Node), '1');
    end Is_Static_One;
 
    function Is_Null_Literal

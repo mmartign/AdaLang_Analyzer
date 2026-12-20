@@ -413,10 +413,12 @@ package body Adalang_Analyzer.Flow_Contracts is
    --  True when the value of Expr does not depend on a variable: it is
    --  built from literals, types, named numbers, enumeration literals,
    --  predefined operations and constants of which the same is true. A
-   --  constant initialized that way is not a global of anything.
+   --  constant initialized that way is not a global of anything. With
+   --  Through_Calls, from calls of functions with a null Global aspect too.
    function Is_Variable_Free
-     (Expr  : Libadalang.Analysis.Ada_Node'Class;
-      Depth : Natural := 0) return Boolean
+     (Expr          : Libadalang.Analysis.Ada_Node'Class;
+      Depth         : Natural := 0;
+      Through_Calls : Boolean := False) return Boolean
    is
       Max_Depth : constant := 6;
    begin
@@ -451,7 +453,24 @@ package body Adalang_Analyzer.Flow_Contracts is
                      --  A generic formal object seen from an instance: the
                      --  actual of the instantiation.
                      return Is_Variable_Free
-                         (Decl.As_Anonymous_Expr_Decl.F_Expr, Depth + 1);
+                         (Decl.As_Anonymous_Expr_Decl.F_Expr, Depth + 1,
+                          Through_Calls);
+                  when Libadalang.Common.Ada_Subp_Decl
+                     | Libadalang.Common.Ada_Expr_Function
+                     | Libadalang.Common.Ada_Subp_Body =>
+                     --  A function that says it reads no global depends on
+                     --  its actuals, looked at with the rest of the call:
+                     --  "Empty_String : constant String_Type :=
+                     --  Null_String_Value;" (anystrings; FP-220).
+                     declare
+                        Global : constant Libadalang.Analysis.Expr :=
+                          Contract (Decl, "Global");
+                     begin
+                        return Through_Calls
+                          and then not Libadalang.Analysis.Is_Null (Global)
+                          and then Global.Kind =
+                            Libadalang.Common.Ada_Null_Literal;
+                     end;
                   when Libadalang.Common.Ada_Object_Decl =>
                      if not Libadalang.Analysis.Is_Null (Decl.Parent)
                        and then Decl.Parent.Kind =
@@ -475,7 +494,8 @@ package body Adalang_Analyzer.Flow_Contracts is
                           and then not Libadalang.Analysis.Is_Null
                                          (Full.F_Default_Expr)
                           and then Is_Variable_Free
-                                     (Full.F_Default_Expr, Depth + 1);
+                                     (Full.F_Default_Expr, Depth + 1,
+                                      Through_Calls);
                      end;
                   when others =>
                      return False;
@@ -485,9 +505,10 @@ package body Adalang_Analyzer.Flow_Contracts is
          when Libadalang.Common.Ada_Attribute_Ref =>
             --  The attribute designator names nothing.
             return Is_Variable_Free
-                (Expr.As_Attribute_Ref.F_Prefix, Depth)
+                (Expr.As_Attribute_Ref.F_Prefix, Depth, Through_Calls)
               and then Is_Variable_Free
-                         (Expr.As_Attribute_Ref.F_Args, Depth);
+                         (Expr.As_Attribute_Ref.F_Args, Depth,
+                          Through_Calls);
 
          when Libadalang.Common.Ada_Explicit_Deref
             | Libadalang.Common.Ada_Allocator =>
@@ -495,7 +516,9 @@ package body Adalang_Analyzer.Flow_Contracts is
 
          when others =>
             for Index in 1 .. Expr.Children_Count loop
-               if not Is_Variable_Free (Expr.Child (Index), Depth) then
+               if not Is_Variable_Free
+                        (Expr.Child (Index), Depth, Through_Calls)
+               then
                   return False;
                end if;
             end loop;
@@ -518,7 +541,8 @@ package body Adalang_Analyzer.Flow_Contracts is
    --  subprogram: a constant whose value depends on no variable, or a
    --  generic formal object of mode in.
    function Is_Not_A_Global
-     (Name : Libadalang.Analysis.Defining_Name'Class) return Boolean
+     (Name          : Libadalang.Analysis.Defining_Name'Class;
+      Through_Calls : Boolean := False) return Boolean
    is
       Decl : constant Libadalang.Analysis.Basic_Decl := Name.P_Basic_Decl;
    begin
@@ -548,7 +572,9 @@ package body Adalang_Analyzer.Flow_Contracts is
            and then not Libadalang.Analysis.Is_Null (Object.F_Default_Expr)
            and then
              (Is_Static (Object.F_Default_Expr)
-              or else Is_Variable_Free (Object.F_Default_Expr));
+              or else Is_Variable_Free
+                        (Object.F_Default_Expr,
+                         Through_Calls => Through_Calls));
       end;
    exception
       when others =>

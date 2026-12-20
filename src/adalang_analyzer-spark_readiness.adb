@@ -368,7 +368,8 @@ package body Adalang_Analyzer.SPARK_Readiness is
    begin
       return not Libadalang.Analysis.Is_Null (Key)
         and then Key.Kind = Libadalang.Common.Ada_Defining_Name
-        and then Flow_Contracts.Is_Not_A_Global (Key.As_Defining_Name);
+        and then Flow_Contracts.Is_Not_A_Global
+                   (Key.As_Defining_Name, Through_Calls => True);
    exception
       when others =>
          return False;
@@ -1632,6 +1633,82 @@ package body Adalang_Analyzer.SPARK_Readiness is
          return False;
    end Statement_Writes_Parameter;
 
+   --  True when evaluating Node, an expression, always calls a subprogram
+   --  with Param as an out actual: not in an operand that a short circuit
+   --  or a conditional expression can leave out.
+   function Evaluation_Writes_Parameter
+     (Node  : Libadalang.Analysis.Ada_Node'Class;
+      Param : Libadalang.Analysis.Param_Spec;
+      Name  : String) return Boolean
+   is
+   begin
+      if Libadalang.Analysis.Is_Null (Node) then
+         return False;
+      elsif Node.Kind in Libadalang.Common.Ada_Bin_Op_Range
+        and then Node.As_Bin_Op.F_Op in Libadalang.Common.Ada_Op_And_Then
+                                      | Libadalang.Common.Ada_Op_Or_Else
+      then
+         return Evaluation_Writes_Parameter
+           (Node.As_Bin_Op.F_Left, Param, Name);
+      elsif Node.Kind = Libadalang.Common.Ada_If_Expr then
+         return Evaluation_Writes_Parameter
+           (Node.As_If_Expr.F_Cond_Expr, Param, Name);
+      elsif Node.Kind = Libadalang.Common.Ada_Case_Expr then
+         return Evaluation_Writes_Parameter
+           (Node.As_Case_Expr.F_Expr, Param, Name);
+      elsif Node.Kind = Libadalang.Common.Ada_Quantified_Expr then
+         return False;
+      elsif Node.Kind = Libadalang.Common.Ada_Call_Expr
+        and then Node.As_Call_Expr.F_Suffix.Kind =
+          Libadalang.Common.Ada_Assoc_List
+      then
+         declare
+            Call     : constant Libadalang.Analysis.Call_Expr :=
+              Node.As_Call_Expr;
+            Position : Natural := 0;
+         begin
+            for Child of Call.F_Suffix.Children loop
+               if Child.Kind = Libadalang.Common.Ada_Param_Assoc then
+                  Position := Position + 1;
+                  if Same_Parameter
+                       (Child.As_Param_Assoc.F_R_Expr, Param, Name)
+                  then
+                     declare
+                        Assoc  : constant Libadalang.Analysis.Param_Assoc
+                          := Child.As_Param_Assoc;
+                        Formal : constant Libadalang.Analysis.Defining_Name
+                          :=
+                          (if Libadalang.Analysis.Is_Null
+                                (Assoc.F_Designator)
+                           then Callee_Formal_At_Position (Call, Position)
+                           else Callee_Formal_By_Name
+                                  (Call,
+                                   Normalize_Rule_Name
+                                     (Node_Text (Assoc.F_Designator))));
+                     begin
+                        if not Libadalang.Analysis.Is_Null (Formal)
+                          and then Formal_Mode (Formal) =
+                            Libadalang.Common.Ada_Mode_Out
+                        then
+                           return True;
+                        end if;
+                     end;
+                  end if;
+               end if;
+            end loop;
+         end;
+      end if;
+      for Index in 1 .. Node.Children_Count loop
+         if Evaluation_Writes_Parameter (Node.Child (Index), Param, Name) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   exception
+      when others =>
+         return False;
+   end Evaluation_Writes_Parameter;
+
    --  True when a call in the initial value of an object declared in Decls
    --  passes Param as an out actual: the call runs before the statements
    --  ("Ret : constant int := c_map (addr => Addr, ...)", libhwbase's
@@ -1641,66 +1718,14 @@ package body Adalang_Analyzer.SPARK_Readiness is
       Param : Libadalang.Analysis.Param_Spec;
       Name  : String) return Boolean
    is
-      function Walk (Node : Libadalang.Analysis.Ada_Node'Class)
-        return Boolean
-      is
-      begin
-         if Libadalang.Analysis.Is_Null (Node) then
-            return False;
-         elsif Node.Kind = Libadalang.Common.Ada_Call_Expr
-           and then Node.As_Call_Expr.F_Suffix.Kind =
-             Libadalang.Common.Ada_Assoc_List
-         then
-            declare
-               Call     : constant Libadalang.Analysis.Call_Expr :=
-                 Node.As_Call_Expr;
-               Position : Natural := 0;
-            begin
-               for Child of Call.F_Suffix.Children loop
-                  if Child.Kind = Libadalang.Common.Ada_Param_Assoc then
-                     Position := Position + 1;
-                     if Same_Parameter
-                          (Child.As_Param_Assoc.F_R_Expr, Param, Name)
-                     then
-                        declare
-                           Assoc  : constant Libadalang.Analysis.Param_Assoc
-                             := Child.As_Param_Assoc;
-                           Formal : constant Libadalang.Analysis.Defining_Name
-                             :=
-                             (if Libadalang.Analysis.Is_Null
-                                   (Assoc.F_Designator)
-                              then Callee_Formal_At_Position (Call, Position)
-                              else Callee_Formal_By_Name
-                                     (Call,
-                                      Normalize_Rule_Name
-                                        (Node_Text (Assoc.F_Designator))));
-                        begin
-                           if not Libadalang.Analysis.Is_Null (Formal)
-                             and then Formal_Mode (Formal) =
-                               Libadalang.Common.Ada_Mode_Out
-                           then
-                              return True;
-                           end if;
-                        end;
-                     end if;
-                  end if;
-               end loop;
-            end;
-         end if;
-         for Index in 1 .. Node.Children_Count loop
-            if Walk (Node.Child (Index)) then
-               return True;
-            end if;
-         end loop;
-         return False;
-      end Walk;
    begin
       if Libadalang.Analysis.Is_Null (Decls) then
          return False;
       end if;
       for Item of Decls.Children loop
          if Item.Kind = Libadalang.Common.Ada_Object_Decl
-           and then Walk (Item.As_Object_Decl.F_Default_Expr)
+           and then Evaluation_Writes_Parameter
+                     (Item.As_Object_Decl.F_Default_Expr, Param, Name)
          then
             return True;
          end if;
@@ -2287,6 +2312,28 @@ package body Adalang_Analyzer.SPARK_Readiness is
          return False;
    end Exits_Loop;
 
+   --  True when Stmt, "for I in" all the indices of Param, an array, with
+   --  nothing in its body that leaves it, assigns Param (I) on every pass:
+   --  all of Param is set after it.
+   function Fills_Array
+     (Stmt  : Libadalang.Analysis.For_Loop_Stmt;
+      Param : Libadalang.Analysis.Param_Spec;
+      Name  : String) return Boolean
+   is
+      Spec       : constant Libadalang.Analysis.For_Loop_Spec :=
+        Stmt.F_Spec.As_For_Loop_Spec;
+      Index_Type : constant Libadalang.Analysis.Base_Type_Decl :=
+        Array_Index_Type (Param);
+   begin
+      return Spec.F_Loop_Type.Kind = Libadalang.Common.Ada_Iter_Type_In
+        and then not Libadalang.Analysis.Is_Null (Index_Type)
+        and then not Contains_Loop_Escape (Stmt.F_Stmts)
+        and then Loop_Covers_Index_Range (Spec, Index_Type, Param, Name)
+        and then List_Always_Writes_Loop_Index
+                   (Stmt.F_Stmts, Libadalang.Analysis.Basic_Decl (Param),
+                    Name, Libadalang.Analysis.Basic_Decl (Spec.F_Var_Decl));
+   end Fills_Array;
+
    --  True when something in Node writes a part of Param, not all of it: a
    --  component, an element or a slice, as the target of an assignment or
    --  as an actual. Such a write counts as setting Param here (see
@@ -2303,7 +2350,13 @@ package body Adalang_Analyzer.SPARK_Readiness is
       is (Without_Conversions (Target).Kind /= Libadalang.Common.Ada_Identifier
           and then Same_Parameter (Target, Param, Name));
    begin
-      if Libadalang.Analysis.Is_Null (Node) then
+      --  A loop can set all of Param, element by element: "loop for I in
+      --  Levels'Range loop Levels (I) := 0; ... end loop; ... exit when
+      --  ...; end loop;" (aclida's Classify_Levels, FP-218).
+      if Libadalang.Analysis.Is_Null (Node)
+        or else (Node.Kind = Libadalang.Common.Ada_For_Loop_Stmt
+                 and then Fills_Array (Node.As_For_Loop_Stmt, Param, Name))
+      then
          return False;
       elsif (Node.Kind = Libadalang.Common.Ada_Assign_Stmt
              and then Partial (Node.As_Assign_Stmt.F_Dest))
@@ -2389,6 +2442,27 @@ package body Adalang_Analyzer.SPARK_Readiness is
       return Interpret_List (List, Param, Name, Initial, Bad_Return, Exits);
    end Interpret_List;
 
+   --  The expression the statement Node evaluates before anything else,
+   --  every time it is run. Null for a statement with none.
+   function First_Evaluated
+     (Node : Libadalang.Analysis.Ada_Node'Class)
+      return Libadalang.Analysis.Ada_Node
+   is
+     (case Node.Kind is
+         when Libadalang.Common.Ada_Assign_Stmt =>
+            Libadalang.Analysis.Ada_Node (Node.As_Assign_Stmt.F_Expr),
+         when Libadalang.Common.Ada_Call_Stmt =>
+            Libadalang.Analysis.Ada_Node (Node.As_Call_Stmt.F_Call),
+         when Libadalang.Common.Ada_Return_Stmt =>
+            Libadalang.Analysis.Ada_Node (Node.As_Return_Stmt.F_Return_Expr),
+         when Libadalang.Common.Ada_If_Stmt =>
+            Libadalang.Analysis.Ada_Node (Node.As_If_Stmt.F_Cond_Expr),
+         when Libadalang.Common.Ada_Case_Stmt =>
+            Libadalang.Analysis.Ada_Node (Node.As_Case_Stmt.F_Expr),
+         when Libadalang.Common.Ada_Exit_Stmt =>
+            Libadalang.Analysis.Ada_Node (Node.As_Exit_Stmt.F_Cond_Expr),
+         when others => Libadalang.Analysis.No_Ada_Node);
+
    function Interpret_Initialization
      (Node        : Libadalang.Analysis.Ada_Node'Class;
       Param       : Libadalang.Analysis.Param_Spec;
@@ -2420,6 +2494,15 @@ package body Adalang_Analyzer.SPARK_Readiness is
          return (True, Initial);
       elsif Statement_Writes_Parameter (Node, Param, Name) then
          return (True, True);
+      elsif not Initial
+        and then Evaluation_Writes_Parameter
+                   (First_Evaluated (Node), Param, Name)
+      then
+         --  "return Evaluate (R, Is_Present, Blocking);", "if not Parse
+         --  (Text, Value) then ...", calls of a function with an out
+         --  parameter (aclida's Evaluate_With_Blocking, FP-218).
+         return Interpret_Initialization
+           (Node, Param, Name, True, Bad_Return, Exits);
       end if;
 
       case Node.Kind is
@@ -2610,14 +2693,7 @@ package body Adalang_Analyzer.SPARK_Readiness is
                end if;
 
                if not Libadalang.Analysis.Is_Null (Index_Type) then
-                  if not Contains_Loop_Escape (Node.As_Base_Loop_Stmt.F_Stmts)
-                    and then Loop_Covers_Index_Range
-                       (Spec, Index_Type, Param, Name)
-                    and then List_Always_Writes_Loop_Index
-                       (Node.As_Base_Loop_Stmt.F_Stmts,
-                        Libadalang.Analysis.Basic_Decl (Param), Name,
-                        Libadalang.Analysis.Basic_Decl (Spec.F_Var_Decl))
-                  then
+                  if Fills_Array (Node.As_For_Loop_Stmt, Param, Name) then
                      return (True, True);
                   end if;
                   if Writes_Part_Of

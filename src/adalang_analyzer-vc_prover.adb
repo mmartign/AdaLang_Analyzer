@@ -152,6 +152,17 @@ package body Adalang_Analyzer.VC_Prover is
    --  room; twelve gave nothing more on the benchmark corpora.
    Max_Inline_Depth : constant := 8;
 
+   --  An expression function that uses a formal several times repeats the
+   --  term of the actual as often, so that a few levels of them multiply:
+   --  aclida's UTF-8 walk (Step_Width, Width, Octet_At, ...) reached terms
+   --  of gigabytes within Max_Inline_Depth. A term longer than this, in
+   --  characters, is given up, and the call that gave it is translated as
+   --  a function of its arguments where it can be. The longest term a proof
+   --  of the benchmark corpora needs has 248,265 (RecordFlux's
+   --  Field_Condition, in CoAP-SPARK's Main_Loop); a limit of 100,000 lost
+   --  two preconditions there.
+   Max_Term_Length : constant := 1_000_000;
+
    procedure Mark_Unsupported
      (Context : in out Translation_Context;
       Node    : Libadalang.Analysis.Ada_Node'Class;
@@ -166,6 +177,21 @@ package body Adalang_Analyzer.VC_Prover is
          end if;
       end if;
    end Mark_Unsupported;
+
+   --  Term, the translation of Node, or no term when it is longer than
+   --  Max_Term_Length.
+   function Within_Limit
+     (Term    : Unbounded_String;
+      Node    : Libadalang.Analysis.Ada_Node'Class;
+      Context : in out Translation_Context) return Unbounded_String
+   is
+   begin
+      if Length (Term) <= Max_Term_Length then
+         return Term;
+      end if;
+      Mark_Unsupported (Context, Node, Term_Too_Large);
+      return Null_Unbounded_String;
+   end Within_Limit;
 
    procedure Copy_Failure
      (Target : in out Translation_Context;
@@ -5796,7 +5822,7 @@ package body Adalang_Analyzer.VC_Prover is
          return Null_Unbounded_String;
    end Integer_Term_Unwrapped;
 
-   function Integer_Term
+   function Full_Integer_Term
      (Node    : Libadalang.Analysis.Ada_Node'Class;
       Context : in out Translation_Context) return Unbounded_String
    is
@@ -5921,7 +5947,12 @@ package body Adalang_Analyzer.VC_Prover is
          Mark_Unsupported (Context, Node, Unsupported_Operator);
          return Null_Unbounded_String;
       end;
-   end Integer_Term;
+   end Full_Integer_Term;
+
+   function Integer_Term
+     (Node    : Libadalang.Analysis.Ada_Node'Class;
+      Context : in out Translation_Context) return Unbounded_String
+   is (Within_Limit (Full_Integer_Term (Node, Context), Node, Context));
 
    --  Token, the token of the value of the array Prefix names, and First,
    --  the term of its first bound, where Prefix is a whole object of
@@ -6188,7 +6219,7 @@ package body Adalang_Analyzer.VC_Prover is
       return Null_Unbounded_String;
    end Initialized_Term;
 
-   function Boolean_Term
+   function Full_Boolean_Term
      (Node    : Libadalang.Analysis.Ada_Node'Class;
       Context : in out Translation_Context) return Unbounded_String
    is
@@ -6701,7 +6732,12 @@ package body Adalang_Analyzer.VC_Prover is
       when others =>
          Mark_Unsupported (Context, Node, Translation_Error);
          return Null_Unbounded_String;
-   end Boolean_Term;
+   end Full_Boolean_Term;
+
+   function Boolean_Term
+     (Node    : Libadalang.Analysis.Ada_Node'Class;
+      Context : in out Translation_Context) return Unbounded_String
+   is (Within_Limit (Full_Boolean_Term (Node, Context), Node, Context));
 
    --  The formal the body of the expression function Decl is written
    --  with. A call that is resolved to a declaration the expression
@@ -17658,6 +17694,8 @@ package body Adalang_Analyzer.VC_Prover is
             return "unsafe-divisor-semantics";
          when Inline_Depth_Exceeded =>
             return "inline-depth-exceeded";
+         when Term_Too_Large =>
+            return "term-too-large";
          when Callee_Not_Expression_Function =>
             return "callee-not-expression-function";
          when Writable_Formal =>
@@ -17703,6 +17741,9 @@ package body Adalang_Analyzer.VC_Prover is
             return "Ada division semantics require a provably nonzero divisor";
          when Inline_Depth_Exceeded =>
             return "expression-function inlining exceeded its depth limit";
+         when Term_Too_Large =>
+            return "the expression is too large once its expression " &
+              "functions are expanded";
          when Callee_Not_Expression_Function =>
             return "the callee is not a plain expression function";
          when Writable_Formal =>

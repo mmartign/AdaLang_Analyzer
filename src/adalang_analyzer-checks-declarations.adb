@@ -607,6 +607,12 @@ package body Adalang_Analyzer.Checks.Declarations is
       return False;
    end Call_Uses_Parameter_Mode;
 
+   function Dot_Call_Writes_Prefix
+     (Callee : Libadalang.Analysis.Name;
+      Param  : Libadalang.Analysis.Param_Spec;
+      Name   : String) return Boolean;
+   --  Given with its body, below.
+
    function Parameter_Is_Read
      (Node  : Libadalang.Analysis.Ada_Node'Class;
       Param : Libadalang.Analysis.Param_Spec;
@@ -636,7 +642,12 @@ package body Adalang_Analyzer.Checks.Declarations is
            or else
              (Node.Parent.Kind = Libadalang.Common.Ada_Call_Stmt
               and then Contains_Parameter_Reference
-                (Node.As_Call_Expr.F_Name, Param, Name));
+                (Node.As_Call_Expr.F_Name, Param, Name))
+           --  The prefix of a function call that can write it is an in out
+           --  actual, or an out one: "return Self.Parse_Impl (...,
+           --  Self.Data.Default_Result, null);" (GNATcoll's Opt_Parse).
+           or else Dot_Call_Writes_Prefix
+             (Node.As_Call_Expr.F_Name, Param, Name);
       elsif Parameter_Name_Matches (Node, Param, Name) then
          return True;
       end if;
@@ -1091,7 +1102,10 @@ package body Adalang_Analyzer.Checks.Declarations is
                            end if;
                         end loop;
 
+                        --  "Ignored : constant Result := Run (App);" is
+                        --  there for what the call does (FP-221).
                         if not Used_Elsewhere
+                          and then not Is_Discard_Name (Name)
                           and then not References_Named_Declaration
                             (Stmts, Basic, Name)
                         then

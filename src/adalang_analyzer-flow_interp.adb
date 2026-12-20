@@ -13167,6 +13167,21 @@ package body Adalang_Analyzer.Flow_Interp is
       return (State => Current, Terminated => False);
    end Interpret_Statements;
 
+   --  True when Post, the postcondition of Subprogram, is False whatever
+   --  the state, and Subprogram has a precondition: "Pre => ..., Post =>
+   --  False" is how a lemma says that its precondition cannot hold, a proof
+   --  by contradiction (aclida's Lemma_Not_Mixed, which GNATprove proves;
+   --  FP-216). No run of the body violates such a postcondition unless the
+   --  precondition can be met, which is for the caller's checks to say.
+   function Says_Entry_Is_Impossible
+     (Subprogram : Libadalang.Analysis.Base_Subp_Body'Class;
+      Post       : Libadalang.Analysis.Expr) return Boolean
+   is ((not Libadalang.Analysis.Is_Null
+              (Contract_Expression (Subprogram, "Pre"))
+        or else not Libadalang.Analysis.Is_Null
+                      (Contract_Expression (Subprogram, "Pre'Class")))
+       and then Boolean_Value (Post, Empty_Flow_State) = Bool_False);
+
    procedure Interpret_Subprogram_Flow
      (Unit       : Libadalang.Analysis.Analysis_Unit;
       Subprogram : Libadalang.Analysis.Subp_Body)
@@ -13228,7 +13243,9 @@ package body Adalang_Analyzer.Flow_Interp is
                  Config.Enabled
               and then Effective_SPARK_Enabled (Subprogram)
             then
-               if Boolean_Value (Post, Result.State) = Bool_False then
+               if not Says_Entry_Is_Impossible (Subprogram, Post)
+                 and then Boolean_Value (Post, Result.State) = Bool_False
+               then
                   Record_Definite_Error
                     (Unit, Post, Proof.Postcondition_Check,
                      Proof.Contract_Transfer,
@@ -22433,8 +22450,13 @@ package body Adalang_Analyzer.Flow_Interp is
                end Exit_Symbols;
 
                Exit_State : constant Flow_State := Exit_Flow;
+               Impossible : constant Boolean :=
+                 Says_Entry_Is_Impossible (Subprogram, Post);
+               --  Such a postcondition is proved where the facts at the
+               --  exit contradict each other, and an error nowhere.
                Value : constant Abstract_Bool :=
-                 Boolean_Value (Post, Exit_State);
+                 (if Impossible then Bool_Unknown
+                  else Boolean_Value (Post, Exit_State));
                VC_Outcome : constant VC.VC_Outcome :=
                  (if Value = Bool_Unknown
                   then VC.Decide (Post, Exit_State, Exit_Symbols)
@@ -22460,6 +22482,7 @@ package body Adalang_Analyzer.Flow_Interp is
                elsif Value = Bool_False
                  or else
                    (VC_Result = VC.VC_Refuted
+                    and then not Impossible
                     and then not Contains_VC_Arithmetic (Post))
                then
                   Record_Definite_Error

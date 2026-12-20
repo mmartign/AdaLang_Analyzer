@@ -24,16 +24,6 @@ with Adalang_Analyzer.Subprogram_Summaries;
 
 package body Adalang_Analyzer.Checks.Control_Flow is
 
-   type Marker_Access is access constant String;
-   Discard_Marker : aliased constant String := "discard";
-   Dummy_Marker   : aliased constant String := "dummy";
-   Ignore_Marker  : aliased constant String := "ignore";
-   Junk_Marker    : aliased constant String := "junk";
-   Unused_Marker  : aliased constant String := "unused";
-   Discard_Name_Markers : constant array (1 .. 5) of Marker_Access :=
-     (Discard_Marker'Access, Dummy_Marker'Access, Ignore_Marker'Access,
-      Junk_Marker'Access, Unused_Marker'Access);
-
    use type Libadalang.Analysis.Ada_Node;
    use type Libadalang.Analysis.Basic_Decl;
    use type Libadalang.Common.Ada_Node_Kind_Type;
@@ -585,19 +575,9 @@ package body Adalang_Analyzer.Checks.Control_Flow is
    --  its unused-value warnings skip names containing discard, dummy,
    --  ignore, junk, or unused, in any letter case (FP-075).
    function Is_Discard_Name
-     (Decl : Libadalang.Analysis.Basic_Decl) return Boolean
-   is
+     (Decl : Libadalang.Analysis.Basic_Decl) return Boolean is
    begin
-      declare
-         Name : constant String := Canonical_Text (Decl.P_Defining_Name);
-      begin
-         for Marker of Discard_Name_Markers loop
-            if Ada.Strings.Fixed.Index (Name, Marker.all) > 0 then
-               return True;
-            end if;
-         end loop;
-      end;
-      return False;
+      return Is_Discard_Name (Canonical_Text (Decl.P_Defining_Name));
    exception
       when others =>
          return False;
@@ -2174,6 +2154,9 @@ package body Adalang_Analyzer.Checks.Control_Flow is
 
    --  What was met so far, whatever the branch it was met in.
    type Close_Events is record
+      Opened   : Boolean := False;
+      --  The open was met, so that the state of the file was followed from
+      --  there. It is not in a loop with an exit statement, for one.
       Exposed  : Boolean := False;
       --  A statement that can raise ran while the file was open, so that a
       --  handler of an enclosing block can be entered with it open.
@@ -2330,6 +2313,7 @@ package body Adalang_Analyzer.Checks.Control_Flow is
       if Libadalang.Analysis.Is_Null (Node) then
          return (True, Initial);
       elsif Libadalang.Analysis.Ada_Node (Node) = Open_At then
+         Events.Opened := True;
          return (True, False);
       elsif Node.Kind = Libadalang.Common.Ada_Call_Stmt then
          declare
@@ -2438,6 +2422,7 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                   Raise_Caught or else Has_Others,
                   Open_Guard, Initial, Inner);
             begin
+               Events.Opened := Events.Opened or else Inner.Opened;
                Events.Bad_Exit := Events.Bad_Exit or else Inner.Bad_Exit;
                Events.Exposed := Events.Exposed
                  or else (Inner.Exposed and then not Has_Others);
@@ -2571,13 +2556,17 @@ package body Adalang_Analyzer.Checks.Control_Flow is
 
    --  Runs the interpreter above once for one Open/Create call site
    --  (Open_At, resolved to Decl), over the whole subprogram body plus,
-   --  separately and conservatively (Initial => False: an exception could
-   --  strike between Open and Close), every exception handler -- the same
-   --  two-pass structure Uninitialized_Output uses for its own all-paths
-   --  check. A raise in the body of a subprogram with a "when others"
-   --  handler goes on in that handler, checked on its own ("Open (F, ...);
-   --  if Bad then raise Error; end if; Close (F); exception when others =>
-   --  if Is_Open (F) then Close (F); end if; raise;").
+   --  separately, every exception handler -- the same two-pass structure
+   --  Uninitialized_Output uses for its own all-paths check. A handler is
+   --  entered with the file open when a statement that can raise ran while
+   --  it was, as for a block: not after "Create (F, ...); Close (F);",
+   --  whatever raises later (aclida's tests; FP-219). It is taken to be
+   --  open there too when the interpreter did not meet the open, in a loop
+   --  with an exit statement: what ran after it is not known. A raise in
+   --  the body of a subprogram with a "when others" handler goes on in that
+   --  handler, checked on its own ("Open (F, ...); if Bad then raise Error;
+   --  end if; Close (F); exception when others => if Is_Open (F) then
+   --  Close (F); end if; raise;").
    procedure Check_Closed_On_Every_Path
      (Unit       : Libadalang.Analysis.Analysis_Unit;
       Subprogram : Libadalang.Analysis.Subp_Body;
@@ -2605,7 +2594,9 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                   Handler_Result   : constant Close_Result :=
                     Interpret_Closure_List
                       (Handler.As_Exception_Handler.F_Stmts, Decl, Open_At, False,
-                       Open_Guard, False, Handler_Events);
+                       Open_Guard,
+                       Events.Opened and then not Events.Exposed,
+                       Handler_Events);
                begin
                   if Handler_Events.Bad_Exit
                     or else (Handler_Result.Can_Fall_Through

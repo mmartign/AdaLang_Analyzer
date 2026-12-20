@@ -1292,6 +1292,61 @@ package body Adalang_Analyzer.Checks is
                            Ada.Exceptions.Exception_Message (Exc));
                         return Libadalang.Analysis.No_Basic_Decl;
                   end With_Target;
+
+                  --  True when CU is a declaration whose body uses the unit
+                  --  Name names, of the file Filename, and has no with
+                  --  clause of its own for it, or for a child of it
+                  --  ("with Interfaces.C;" is enough to name Interfaces):
+                  --  the context clause of a declaration is its body's
+                  --  too, and without this one the body is illegal (aclida's
+                  --  env_mapping_handler.ads, "with String_Types; use
+                  --  String_Types;"; FP-222).
+                  function Used_By_Body
+                    (Name     : Libadalang.Analysis.Name'Class;
+                     Filename : String) return Boolean
+                  is
+                     Completion : Libadalang.Analysis.Basic_Decl;
+                     Body_CU    : Libadalang.Analysis.Compilation_Unit;
+                  begin
+                     if Filename = ""
+                       or else Libadalang.Analysis.Is_Null (Body_Root)
+                       or else Body_Root.Kind /=
+                         Libadalang.Common.Ada_Library_Item
+                       or else Body_Root.As_Library_Item.F_Item.Kind not in
+                         Libadalang.Common.Ada_Basic_Decl
+                       or else Body_Root.As_Library_Item.F_Item.Kind in
+                         Libadalang.Common.Ada_Body_Node
+                     then
+                        return False;
+                     end if;
+                     Completion := Libadalang.Analysis.Basic_Decl
+                       (Body_Root.As_Library_Item.F_Item
+                          .P_Body_Part_For_Decl);
+                     if Libadalang.Analysis.Is_Null (Completion) then
+                        return False;
+                     end if;
+                     Body_CU := Completion.P_Enclosing_Compilation_Unit;
+                     for Item of Body_CU.F_Prelude loop
+                        if Item.Kind = Libadalang.Common.Ada_With_Clause
+                          and then
+                            (for some Other of Item.As_With_Clause.F_Packages
+                               => Ada.Strings.Fixed.Index
+                                    (Canonical_Text (Other) & ".",
+                                     Canonical_Text (Name) & ".") = 1)
+                        then
+                           return False;
+                        end if;
+                     end loop;
+                     return Declarations.Any_Reference_To_Unit
+                       (Body_CU.F_Body, Filename,
+                        Canonical_Text (Name.P_Relative_Name));
+                  exception
+                     when Exc : others =>
+                        Log_Verbose_Once
+                          ("skipping the body of a unit with clauses: " &
+                           Ada.Exceptions.Exception_Message (Exc));
+                        return False;
+                  end Used_By_Body;
                begin
                   for Item of CU.F_Prelude loop
                      if Item.Kind = Libadalang.Common.Ada_With_Clause then
@@ -1329,6 +1384,10 @@ package body Adalang_Analyzer.Checks is
                                       and then not
                                         Declarations.Unresolved_Use_Visible_Reference
                                           (CU, Target)
+                                      and then not Used_By_Body
+                                        (Pkg_Name, Target.Unit.Get_Filename)
+                                      and then not Used_By_Body
+                                        (Pkg_Name, Alternate)
                                     then
                                        Report_Rule_Violation
                                          (Unit, Pkg_Name, Unused_With_Clause,

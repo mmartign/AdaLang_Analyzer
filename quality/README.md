@@ -131,12 +131,12 @@ as `precision_corpus_cases` in `release_metrics.csv`, the same way the other
 evidence categories in this directory are tracked, so it can only grow, never
 silently shrink, across releases.
 
-The corpus has 747 cases, for 268 of the 304 checks, and 234 of those
-checks have both a clean and a finding case. The 36 checks without a case
+The corpus has 793 cases, for 269 of the 304 checks, and 236 of those
+checks have both a clean and a finding case. The 35 checks without a case
 include those a single-fixture row cannot express or that another gate
 covers:
 
-- five `Known_*_Failure` checks, whose outcomes are pinned by
+- four `Known_*_Failure` checks, whose outcomes are pinned by
   `run_verification.sh` fixtures instead;
 - `Circular_Package_Dependency`, a whole-program check that needs a
   `with`-cycle across two or more files (`run_circular_dependencies.sh`);

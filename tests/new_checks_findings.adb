@@ -47,7 +47,7 @@ procedure New_Checks_Findings is
    end Deeply_Nested;
 
    procedure Has_Unused_Variable is
-      Unused : Integer := 1;
+      Extra  : Integer := 1;
    begin
       null;
    end Has_Unused_Variable;

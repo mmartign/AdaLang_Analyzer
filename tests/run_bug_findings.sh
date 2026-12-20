@@ -871,4 +871,38 @@ if [ "$(grep -c '\[Unreachable_Branch\]' "$output")" -ne 1 ]; then
    exit 1
 fi
 
+#  FP-222: the with clause of a declaration serves its body too. It is not
+#  reported when only the body uses the unit and has no clause of its own
+#  for it, and is when the body has one. Both files are given: the body of
+#  a declaration analyzed on its own is not looked for.
+if ! "$analyzer" -q -checks="-*,Unused_With_Clause" \
+     tests/unused_with_clause_body_use.ads \
+     tests/unused_with_clause_body_use.adb
+then
+   echo "a with clause that only the body needs is reported" >&2
+   exit 1
+fi
+
+for unit in own child
+do
+   if "$analyzer" -checks="-*,Unused_With_Clause" \
+        "tests/unused_with_clause_body_$unit.ads" \
+        "tests/unused_with_clause_body_$unit.adb" >"$output" 2>&1
+   then
+      echo "expected unused_with_clause_body_$unit.ads to produce a" \
+        "finding" >&2
+      exit 1
+   fi
+
+   if [ "$(grep -c '\[Unused_With_Clause\]' "$output")" -ne 1 ] ||
+      ! grep -F "body_$unit.ads:" "$output" |
+        grep -F '[Unused_With_Clause]' >/dev/null
+   then
+      echo "a with clause that the body does not need is not reported" \
+        "once, on the declaration ($unit)" >&2
+      cat "$output" >&2
+      exit 1
+   fi
+done
+
 echo "bug-finding regression tests passed"

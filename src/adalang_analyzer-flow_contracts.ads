@@ -113,11 +113,16 @@ package Adalang_Analyzer.Flow_Contracts is
    --  Null when it has neither.
 
    function Is_Not_A_Global
-     (Name : Libadalang.Analysis.Defining_Name'Class) return Boolean;
+     (Name          : Libadalang.Analysis.Defining_Name'Class;
+      Through_Calls : Boolean := False) return Boolean;
    --  True when the object Name declares is not a global of any
    --  subprogram: a constant whose value depends on no variable, or a
    --  generic formal object of mode in. SPARK lists no such object in a
-   --  Global aspect.
+   --  Global aspect. A constant whose value is worked out by calling a
+   --  function with "Global => null" is one too, and is taken for one with
+   --  Through_Calls: for the checks of contracts. The proof of initialization
+   --  goes by the inputs of a subprogram (For_Each_Entry_Input), which have
+   --  a value on entry: it keeps such a constant among them.
 
    function Object_Of
      (Node  : Libadalang.Analysis.Ada_Node'Class;

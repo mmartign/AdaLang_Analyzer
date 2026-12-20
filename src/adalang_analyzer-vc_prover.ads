@@ -39,6 +39,7 @@ package Adalang_Analyzer.VC_Prover is
       Missing_Static_Bounds,
       Unsafe_Divisor_Semantics,
       Inline_Depth_Exceeded,
+      Term_Too_Large,
       Callee_Not_Expression_Function,
       Writable_Formal,
       Record_Actual_Not_Object,
