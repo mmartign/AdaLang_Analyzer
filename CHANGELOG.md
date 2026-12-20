@@ -5,7 +5,29 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.20.2] - 2026-12-20
+
+Corrections only, most of them from running the analyzer on three
+open-source Ada projects, adacovex, adi2 and aclida: kinds of false
+finding, three of them false definite errors, two kinds of mistake that
+were missed, and a bound on the memory the prover takes.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-19), no obligation is added or removed and every one has the
+verdict it had with 1.20.1, so the gap ledger stays at 12,388 of the
+15,043 checks GNATprove proves (82.4%). 26 findings go, all false:
+`Missing_Global_Contract` 9 (AWS 4, GNATcoll 3, Ada_Drivers_Library 2),
+`Unused_With_Clause` 8 (Tokeneer 6, AWS and GNATcoll 1 each), in GNATcoll
+also `Uninitialized_Output` 4, `Unused_Variable` 3 and
+`Wrong_Parameter_Mode` 1, and Tokeneer's `Overwritten_Assignment` 1. Four
+come, all right: `Unclosed_File_Handle` in project_bias and in AWS, two
+each. On the SPARK testsuite every obligation has the verdict it had. On
+the other repositories we sweep (24 on GitHub, coreboot's libgfxinit
+and libhwbase, Ironclad, adacovex) no obligation changes either; 88
+findings go (`Unused_With_Clause` 42, `Uninitialized_Output` 24,
+`Unused_Variable` 10, `Missing_Global_Contract` 6, `Unclosed_File_Handle`
+5, `Overwritten_Assignment` 1) and 16 `Unclosed_File_Handle` come, 13 of
+them right (see FP-210 below).
 
 ### Fixed
 
