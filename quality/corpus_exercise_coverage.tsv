@@ -13,7 +13,7 @@ Floating_Equality	yes	automotive,spark,verify	10	116	10
 Magic_Number	yes	automotive	2	1562	166
 Unused_Parameter	yes	recommended	4	82	8
 Wrong_Parameter_Mode	yes	recommended	4	35	26
-Dead_Store	yes	automotive,recommended,spark,verify	10	466	61
+Dead_Store	yes	automotive,recommended,spark,verify	10	465	60
 Overwritten_Assignment	yes	automotive,recommended,spark,verify	10	3	1
 Shadowed_Declaration	yes	automotive	2	486	60
 Unreachable_Case_Alternative	yes	automotive,recommended	4	0	0
@@ -56,7 +56,7 @@ Address_Clause	yes	automotive,spark,verify	10	95	14
 Too_Many_Parameters	no	-	0	0	0
 Swappable_Parameters	yes	recommended	4	870	141
 Deep_Nesting	yes	automotive	2	50	28
-Unused_Variable	yes	recommended	4	11	9
+Unused_Variable	yes	recommended	4	2	2
 Empty_If_Body	yes	recommended	4	1	1
 Empty_Elsif_Body	yes	recommended	4	6	6
 Empty_Then_Body	yes	recommended	4	17	11
@@ -126,7 +126,7 @@ Suppression_Without_Rationale	yes	automotive	2	0	0
 Use_After_Free	yes	recommended	4	0	0
 Double_Free	yes	recommended	4	0	0
 Unclosed_File_Handle	yes	recommended	4	5	4
-Unused_With_Clause	yes	recommended	4	20	16
+Unused_With_Clause	yes	recommended	4	18	15
 No_Use_Package_Clause	no	-	0	0	0
 Others_In_Case_Statement	no	-	0	0	0
 Others_In_Exception_Handler	no	-	0	0	0
