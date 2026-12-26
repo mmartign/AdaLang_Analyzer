@@ -117,4 +117,10 @@ private package Adalang_Analyzer.Checks.Data_Flow is
    --  exempt these declarations, since their "no later read" and
    --  "identical consecutive write" reasoning assumes an ordinary variable.
 
+   function Is_Declared_Unreferenced
+     (Decl : Libadalang.Analysis.Basic_Decl'Class) return Boolean;
+   --  True when the source says that Decl is not to be read: GNAT's
+   --  Unreferenced, or Unused, given as an aspect ("X : Integer with
+   --  Unreferenced") or by a pragma after the declaration.
+
 end Adalang_Analyzer.Checks.Data_Flow;

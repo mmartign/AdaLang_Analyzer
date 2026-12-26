@@ -905,4 +905,33 @@ do
    fi
 done
 
+#  FP-226: the with clause of a body serves its subunits too, at any depth.
+#  It is reported when the subunit that uses the unit has its own, and not
+#  when the subunit is not among the files given and so cannot be asked.
+for unit in use nested
+do
+   if ! "$analyzer" -q -checks="-*,Unused_With_Clause" \
+        tests/unused_with_clause_subunit_"$unit"*.adb
+   then
+      echo "a with clause that only a subunit needs is reported ($unit)" >&2
+      exit 1
+   fi
+done
+
+if "$analyzer" -checks="-*,Unused_With_Clause" \
+     tests/unused_with_clause_subunit_own*.adb >"$output" 2>&1
+then
+   echo "a with clause that no subunit needs is not reported" >&2
+   exit 1
+fi
+grep -F "subunit_own.adb:3:" "$output" |
+  grep -F '[Unused_With_Clause]' >/dev/null
+
+if ! "$analyzer" -q -checks="-*,Unused_With_Clause" \
+     tests/unused_with_clause_subunit_use.adb
+then
+   echo "a with clause is reported though a subunit was not found" >&2
+   exit 1
+fi
+
 echo "bug-finding regression tests passed"

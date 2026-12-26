@@ -1108,6 +1108,8 @@ package body Adalang_Analyzer.Checks.Declarations is
                           and then not Is_Discard_Name (Name)
                           and then not References_Named_Declaration
                             (Stmts, Basic, Name)
+                          and then not Data_Flow.Is_Declared_Unreferenced
+                            (Decl)
                         then
                            Report_Rule_Violation
                              (Unit, Id, Unused_Variable,
@@ -1347,6 +1349,8 @@ package body Adalang_Analyzer.Checks.Declarations is
                           and then not References_Named_Declaration
                             (Subprogram.F_Stmts,
                              Libadalang.Analysis.Basic_Decl (Param), Name)
+                          and then not Data_Flow.Is_Declared_Unreferenced
+                            (Param)
                         then
                            Report_Rule_Violation
                              (Unit, Id, Unused_Parameter,

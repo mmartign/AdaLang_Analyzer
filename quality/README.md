@@ -131,7 +131,7 @@ as `precision_corpus_cases` in `release_metrics.csv`, the same way the other
 evidence categories in this directory are tracked, so it can only grow, never
 silently shrink, across releases.
 
-The corpus has 793 cases, for 269 of the 304 checks, and 236 of those
+The corpus has 805 cases, for 269 of the 304 checks, and 236 of those
 checks have both a clean and a finding case. The 35 checks without a case
 include those a single-fixture row cannot express or that another gate
 covers:

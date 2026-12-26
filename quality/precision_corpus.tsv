@@ -792,3 +792,15 @@ Unused_Variable	negative-discard-name	tests/precision_unused_variable_discard_na
 Wrong_Parameter_Mode	negative-returned-prefix	tests/precision_wrong_parameter_mode_returned_prefix_clean.adb	clean	the in out prefix of a function called in a return statement, with a part of it as an out actual, is read too: must not fire
 Wrong_Parameter_Mode	positive-returned-value	tests/precision_wrong_parameter_mode_returned_value_finding.adb	finding	boundary of the returned prefix: the parameter is set as a whole and never read: must fire
 Unclosed_File_Handle	positive-opened-in-retry-loop	tests/precision_unclosed_file_handle_opened_in_retry_loop_finding.adb	finding	FP-219 boundary: the open is in a loop with an exit statement, whose effect on the file is not followed, and the handler does not close the file: must fire
+Dead_Store	negative-renamed-part	tests/precision_dead_store_renamed_part_clean.adb	clean	FP-223: values stored through renamings of parts of a local object that is read by its own name or another, and of what an access value designates: must not fire
+Dead_Store	positive-renamed-part	tests/precision_dead_store_renamed_part_finding.adb	finding	FP-223 boundary: neither the object nor a renaming of it is read after the store: must fire
+Overwritten_Assignment	negative-renamed-part	tests/precision_overwritten_assignment_renamed_part_clean.adb	clean	FP-223: the value stored through a renaming is read by the object's name before the next store: must not fire
+Overwritten_Assignment	positive-renamed-part	tests/precision_overwritten_assignment_renamed_part_finding.adb	finding	FP-223 boundary: the object is read only after the second store: must fire
+Unused_Parameter	negative-unreferenced-aspect	tests/precision_unused_parameter_unreferenced_aspect_clean.adb	clean	FP-224: parameters with the aspect Unreferenced: must not fire
+Unused_Parameter	positive-unreferenced-false	tests/precision_unused_parameter_unreferenced_aspect_finding.adb	finding	FP-224 boundary: the aspect is given as False: must fire
+Unused_Variable	negative-unreferenced-aspect	tests/precision_unused_variable_unreferenced_aspect_clean.adb	clean	FP-224: a constant with the aspect Unreferenced: must not fire
+Unused_Variable	positive-unreferenced-other	tests/precision_unused_variable_unreferenced_aspect_finding.adb	finding	FP-224 boundary: the aspect is another object's: must fire
+Dead_Store	negative-unreferenced	tests/precision_dead_store_unreferenced_clean.adb	clean	FP-224: objects said to be unreferenced by the pragma or the aspect: must not fire
+Dead_Store	positive-unreferenced-other	tests/precision_dead_store_unreferenced_finding.adb	finding	FP-224 boundary: the pragma names another object: must fire
+Uninitialized_Output	negative-asm-output	tests/precision_uninitialized_output_asm_clean.adb	clean	FP-225: out parameters stored by Asm_Output, one or several: must not fire
+Uninitialized_Output	positive-asm-input	tests/precision_uninitialized_output_asm_finding.adb	finding	FP-225 boundary: the parameter is only an Asm_Input: must fire

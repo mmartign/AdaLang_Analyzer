@@ -1293,6 +1293,25 @@ package body Adalang_Analyzer.Checks is
                         return Libadalang.Analysis.No_Basic_Decl;
                   end With_Target;
 
+                  --  True when In_CU has a with clause of its own for the
+                  --  unit Name names, or for a child of it.
+                  function Has_With_Clause
+                    (In_CU : Libadalang.Analysis.Compilation_Unit;
+                     Name  : Libadalang.Analysis.Name'Class) return Boolean
+                  is
+                    (for some Item of In_CU.F_Prelude =>
+                       Item.Kind = Libadalang.Common.Ada_With_Clause
+                       and then
+                         (for some Other of Item.As_With_Clause.F_Packages
+                            => Ada.Strings.Fixed.Index
+                                 (Canonical_Text (Other) & ".",
+                                  Canonical_Text (Name) & ".") = 1));
+
+                  function Used_By_Subunit
+                    (Node     : Libadalang.Analysis.Ada_Node'Class;
+                     Name     : Libadalang.Analysis.Name'Class;
+                     Filename : String) return Boolean;
+
                   --  True when CU is a declaration whose body uses the unit
                   --  Name names, of the file Filename, and has no with
                   --  clause of its own for it, or for a child of it
@@ -1326,20 +1345,14 @@ package body Adalang_Analyzer.Checks is
                         return False;
                      end if;
                      Body_CU := Completion.P_Enclosing_Compilation_Unit;
-                     for Item of Body_CU.F_Prelude loop
-                        if Item.Kind = Libadalang.Common.Ada_With_Clause
-                          and then
-                            (for some Other of Item.As_With_Clause.F_Packages
-                               => Ada.Strings.Fixed.Index
-                                    (Canonical_Text (Other) & ".",
-                                     Canonical_Text (Name) & ".") = 1)
-                        then
-                           return False;
-                        end if;
-                     end loop;
+                     if Has_With_Clause (Body_CU, Name) then
+                        return False;
+                     end if;
                      return Declarations.Any_Reference_To_Unit
                        (Body_CU.F_Body, Filename,
-                        Canonical_Text (Name.P_Relative_Name));
+                        Canonical_Text (Name.P_Relative_Name))
+                       or else Used_By_Subunit
+                         (Body_CU.F_Body, Name, Filename);
                   exception
                      when Exc : others =>
                         Log_Verbose_Once
@@ -1347,6 +1360,51 @@ package body Adalang_Analyzer.Checks is
                            Ada.Exceptions.Exception_Message (Exc));
                         return False;
                   end Used_By_Body;
+
+                  --  True when a subunit of the body Node is or holds, or
+                  --  one of its own, uses the unit Name names, of the file
+                  --  Filename, and has no with clause for it: a subunit
+                  --  sees the context clauses of its parent body
+                  --  (SweetAda's bsp.adb, whose "separate" bodies alone
+                  --  name what it withs; FP-226). So when the subunit of a
+                  --  stub cannot be found, or read.
+                  function Used_By_Subunit
+                    (Node     : Libadalang.Analysis.Ada_Node'Class;
+                     Name     : Libadalang.Analysis.Name'Class;
+                     Filename : String) return Boolean
+                  is
+                     Proper_Body : Libadalang.Analysis.Basic_Decl;
+                     Subunit_CU  : Libadalang.Analysis.Compilation_Unit;
+                  begin
+                     if Filename = ""
+                       or else Libadalang.Analysis.Is_Null (Node)
+                     then
+                        return False;
+                     elsif Node.Kind in Libadalang.Common.Ada_Body_Stub then
+                        Proper_Body := Node.As_Basic_Decl.P_Next_Part_For_Decl
+                          (Imprecise_Fallback => True);
+                        if Libadalang.Analysis.Is_Null (Proper_Body) then
+                           return True;
+                        end if;
+                        Subunit_CU := Proper_Body.P_Enclosing_Compilation_Unit;
+                        return
+                          (not Has_With_Clause (Subunit_CU, Name)
+                           and then Declarations.Any_Reference_To_Unit
+                             (Subunit_CU.F_Body, Filename,
+                              Canonical_Text (Name.P_Relative_Name)))
+                          or else Used_By_Subunit
+                            (Proper_Body, Name, Filename);
+                     end if;
+                     return
+                       (for some Child of Node.Children =>
+                          Used_By_Subunit (Child, Name, Filename));
+                  exception
+                     when Exc : others =>
+                        Log_Verbose_Once
+                          ("skipping the subunits of a unit with clauses: " &
+                           Ada.Exceptions.Exception_Message (Exc));
+                        return True;
+                  end Used_By_Subunit;
                begin
                   for Item of CU.F_Prelude loop
                      if Item.Kind = Libadalang.Common.Ada_With_Clause then
@@ -1388,6 +1446,11 @@ package body Adalang_Analyzer.Checks is
                                         (Pkg_Name, Target.Unit.Get_Filename)
                                       and then not Used_By_Body
                                         (Pkg_Name, Alternate)
+                                      and then not Used_By_Subunit
+                                        (Body_Root, Pkg_Name,
+                                         Target.Unit.Get_Filename)
+                                      and then not Used_By_Subunit
+                                        (Body_Root, Pkg_Name, Alternate)
                                     then
                                        Report_Rule_Violation
                                          (Unit, Pkg_Name, Unused_With_Clause,

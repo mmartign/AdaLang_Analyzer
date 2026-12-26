@@ -5,6 +5,27 @@ All notable changes to AdaLang Analyzer are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `Dead_Store` and `Overwritten_Assignment` follow a renaming of a part of
+  an object. A value stored through `Hi : Unsigned_32 renames P (1);` is
+  read where `P`, or another renaming of it, is, and what an access value
+  designates is read by code elsewhere; both were reported as never read
+  (FP-223).
+- `Unused_Parameter`, `Unused_Variable`, `Dead_Store` and
+  `Overwritten_Assignment` honour GNAT's `Unreferenced` and `Unused`, given
+  as an aspect (`X : Integer with Unreferenced`) or by a pragma (FP-224).
+- `Uninitialized_Output` takes an out parameter named in an `Asm_Output`
+  attribute for written by the machine code insertion (FP-225).
+- `Unused_With_Clause` no longer reports a with clause of a body that only
+  one of its subunits, at any depth, needs (FP-226).
+- `--verify` records the read of `@`, and in SPARK code its dereference, as
+  unsupported in an assignment such as `Head := @.all.Next;`, none of whose
+  names Libadalang resolves. They were left out, with a "recoverable
+  analysis failure" on the standard error (FP-227).
+
 ## [1.20.2] - 2026-12-20
 
 Corrections only, most of them from running the analyzer on three

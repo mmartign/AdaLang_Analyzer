@@ -11870,6 +11870,50 @@ package body Adalang_Analyzer.Flow_Interp is
        then Bool_Unknown
        else Initialized);
 
+   --  The assignment that the target name Node, "@", is in, or null.
+   function Assignment_Of_Target_Name
+     (Node : Libadalang.Analysis.Ada_Node'Class)
+      return Libadalang.Analysis.Ada_Node
+   is
+      Current : Libadalang.Analysis.Ada_Node := Node.Parent;
+   begin
+      while not Libadalang.Analysis.Is_Null (Current)
+        and then Current.Kind /= Libadalang.Common.Ada_Assign_Stmt
+      loop
+         Current := Current.Parent;
+      end loop;
+      return Current;
+   end Assignment_Of_Target_Name;
+
+   --  True when Libadalang resolves no name of the assignment Stmt because
+   --  of a target name in it: it has no resolution for one that is
+   --  dereferenced ("Head := @.all.Next;"), and then none for any other
+   --  name of the statement, its target included (FP-227). An assignment
+   --  with no target name is not of this kind, whatever else fails in it.
+   function Unresolved_By_Target_Name
+     (Stmt : Libadalang.Analysis.Ada_Node'Class) return Boolean
+   is
+      function Has_Target_Name
+        (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean is
+        (not Libadalang.Analysis.Is_Null (Node)
+         and then
+           (Node.Kind = Libadalang.Common.Ada_Target_Name
+            or else (for some Child of Node.Children =>
+                       Has_Target_Name (Child))));
+   begin
+      if Libadalang.Analysis.Is_Null (Stmt)
+        or else Stmt.Kind /= Libadalang.Common.Ada_Assign_Stmt
+        or else not Has_Target_Name (Stmt.As_Assign_Stmt.F_Expr)
+      then
+         return False;
+      end if;
+      return Libadalang.Analysis.Is_Null
+        (Stmt.As_Assign_Stmt.F_Dest.P_Expression_Type);
+   exception
+      when others =>
+         return True;
+   end Unresolved_By_Target_Name;
+
    --  The read a target name, "@" (RM 5.2.1), makes of the target of its
    --  assignment: the object, or the part of it the target names, has to
    --  have a value there, as at any other read of it ("T := @ + 1", T
@@ -11882,15 +11926,11 @@ package body Adalang_Analyzer.Flow_Interp is
       State : Flow_State;
       Final : Boolean := False)
    is
-      Current : Libadalang.Analysis.Ada_Node := Node.Parent;
+      Current : Libadalang.Analysis.Ada_Node :=
+        Assignment_Of_Target_Name (Node);
       Name    : Libadalang.Analysis.Ada_Node;
       Key     : Libadalang.Analysis.Ada_Node;
    begin
-      while not Libadalang.Analysis.Is_Null (Current)
-        and then Current.Kind /= Libadalang.Common.Ada_Assign_Stmt
-      loop
-         Current := Current.Parent;
-      end loop;
       if Libadalang.Analysis.Is_Null (Current) then
          return;
       end if;
@@ -20940,6 +20980,17 @@ package body Adalang_Analyzer.Flow_Interp is
          if not Config.Verification_Mode or else not Verified_In_SPARK then
             return;
          end if;
+         if Node.Kind = Libadalang.Common.Ada_Explicit_Deref
+           and then Node.As_Explicit_Deref.F_Prefix.Kind =
+             Libadalang.Common.Ada_Target_Name
+           and then Unresolved_By_Target_Name
+             (Assignment_Of_Target_Name (Node))
+         then
+            Record_Unsupported
+              (Unit, Node, Proof.Pointer_Dereference_Check,
+               "the names of the assignment cannot be resolved");
+            return;
+         end if;
          Value := Dereferenced (Node);
          if Libadalang.Analysis.Is_Null (Value) then
             return;
@@ -21452,7 +21503,9 @@ package body Adalang_Analyzer.Flow_Interp is
             Is_Selection := In_Variant (Node.As_Dotted_Name)
               and then not SPARK_Readiness.Discriminant_Access_Decided
                 (Node.As_Dotted_Name);
-         elsif Node.Kind = Libadalang.Common.Ada_Assign_Stmt then
+         elsif Node.Kind = Libadalang.Common.Ada_Assign_Stmt
+           and then not Unresolved_By_Target_Name (Node)
+         then
             Is_Assignment :=
               VC.Is_Discriminated_Record
                 (Node.As_Assign_Stmt.F_Dest.P_Expression_Type);
@@ -21578,7 +21631,9 @@ package body Adalang_Analyzer.Flow_Interp is
          Finalize_Discriminant_Check (Node, Here);
          Finalize_Result_Range (Node, Here);
          Finalize_Constraint_Range (Node, Here);
-         if Node.Kind = Libadalang.Common.Ada_Assign_Stmt then
+         if Node.Kind = Libadalang.Common.Ada_Assign_Stmt
+           and then not Unresolved_By_Target_Name (Node)
+         then
             Finalize_Leak_Assignment (Node.As_Assign_Stmt, Here);
          end if;
          begin
@@ -21593,24 +21648,32 @@ package body Adalang_Analyzer.Flow_Interp is
                end;
             elsif Node.Kind = Libadalang.Common.Ada_Un_Op then
                Finalize_Operator_Call (Node.As_Un_Op.F_Op, Here);
-            elsif Node.Kind = Libadalang.Common.Ada_Assign_Stmt
-              and then Array_Dimensions
-                         (Node.As_Assign_Stmt.F_Dest.P_Expression_Type) > 0
-            then
-               --  An array has a length to check, not a range.
-               Finalize_Array_Assignment (Node.As_Assign_Stmt, Here);
             elsif Node.Kind = Libadalang.Common.Ada_Assign_Stmt then
-               declare
-                  Target : constant Target_Subtype :=
-                    Stored_Subtype
-                      (Node.As_Assign_Stmt.F_Dest, State_At (Here));
-               begin
-                  Finalize_Range_Check
-                    (Node.As_Assign_Stmt.F_Expr, Target.Typ, Here,
-                     Rules.Known_Range_Check_Failure,
-                     "assigned value is outside the target subtype range",
-                     Target.Constraint);
-               end;
+               --  With a target name that keeps it from being resolved, what
+               --  is stored where is not known, so neither is whether there
+               --  is a range or a length to check. The read of "@" is
+               --  recorded below, at the name.
+               if not Unresolved_By_Target_Name (Node) then
+                  if Array_Dimensions
+                       (Node.As_Assign_Stmt.F_Dest.P_Expression_Type) > 0
+                  then
+                     --  An array has a length to check, not a range.
+                     Finalize_Array_Assignment (Node.As_Assign_Stmt, Here);
+                  else
+                     declare
+                        Target : constant Target_Subtype :=
+                          Stored_Subtype
+                            (Node.As_Assign_Stmt.F_Dest, State_At (Here));
+                     begin
+                        Finalize_Range_Check
+                          (Node.As_Assign_Stmt.F_Expr, Target.Typ, Here,
+                           Rules.Known_Range_Check_Failure,
+                           "assigned value is outside the target subtype " &
+                             "range",
+                           Target.Constraint);
+                     end;
+                  end if;
+               end if;
             elsif Node.Kind = Libadalang.Common.Ada_Object_Decl
               and then not Libadalang.Analysis.Is_Null
                 (Node.As_Object_Decl.F_Default_Expr)
@@ -21812,7 +21875,13 @@ package body Adalang_Analyzer.Flow_Interp is
             elsif Node.Kind = Libadalang.Common.Ada_Target_Name then
                --  "@" reads the target of its assignment, decided here on
                --  the converged state as the read of an identifier is.
-               if Boundary_Supported and then not Unreached (Here) then
+               if Unresolved_By_Target_Name
+                    (Assignment_Of_Target_Name (Node))
+               then
+                  Record_Unsupported
+                    (Unit, Node, Proof.Initialization_Check,
+                     "the names of the assignment cannot be resolved");
+               elsif Boundary_Supported and then not Unreached (Here) then
                   Check_Target_Name_Read
                     (Unit, Node, State_At (Here), Final => True);
                end if;

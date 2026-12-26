@@ -573,11 +573,13 @@ package body Adalang_Analyzer.Checks.Control_Flow is
    --  code must produce but does not need ("Dummy := Periph.DR;",
    --  "Get (Item, Success => Ignored);"). This is GNAT's own convention:
    --  its unused-value warnings skip names containing discard, dummy,
-   --  ignore, junk, or unused, in any letter case (FP-075).
+   --  ignore, junk, or unused, in any letter case (FP-075). So does its
+   --  Unreferenced, on the declaration or in a pragma (FP-224).
    function Is_Discard_Name
      (Decl : Libadalang.Analysis.Basic_Decl) return Boolean is
    begin
-      return Is_Discard_Name (Canonical_Text (Decl.P_Defining_Name));
+      return Is_Discard_Name (Canonical_Text (Decl.P_Defining_Name))
+        or else Data_Flow.Is_Declared_Unreferenced (Decl);
    exception
       when others =>
          return False;
@@ -990,6 +992,107 @@ package body Adalang_Analyzer.Checks.Control_Flow is
       return Walk (Node, Inside_Loop => False);
    end May_Leave_Statement_List;
 
+   --  The object that Decl names, or names a part of, through every
+   --  renaming on the way: P for "Hi : Unsigned_32 renames P (1);", and
+   --  Decl itself when it renames nothing. Null when that is not known, or
+   --  when the way goes through an access value: what one designates has
+   --  other names than those of the objects here.
+   function Named_Object
+     (Decl : Libadalang.Analysis.Basic_Decl)
+      return Libadalang.Analysis.Basic_Decl
+   is
+      Max_Renamings : constant := 16;
+      Result        : Libadalang.Analysis.Basic_Decl := Decl;
+      Name          : Libadalang.Analysis.Ada_Node;
+
+      --  Whether taking a part of Prefix dereferences it. A package has no
+      --  type; the name it is the prefix of is then found not to be that
+      --  of an object, below.
+      function Is_Access_Value
+        (Prefix : Libadalang.Analysis.Name) return Boolean
+      is
+         Typ : constant Libadalang.Analysis.Base_Type_Decl :=
+           Prefix.P_Expression_Type;
+      begin
+         return not Libadalang.Analysis.Is_Null (Typ)
+           and then Typ.P_Is_Access_Type;
+      end Is_Access_Value;
+   begin
+      for Renaming in 1 .. Max_Renamings loop
+         if Libadalang.Analysis.Is_Null (Result)
+           or else Result.Kind /= Libadalang.Common.Ada_Object_Decl
+         then
+            return Libadalang.Analysis.No_Basic_Decl;
+         elsif Libadalang.Analysis.Is_Null
+                 (Result.As_Object_Decl.F_Renaming_Clause)
+         then
+            return Result;
+         end if;
+
+         Name := Libadalang.Analysis.Ada_Node
+           (Result.As_Object_Decl.F_Renaming_Clause.F_Renamed_Object);
+         while Name.Kind in Libadalang.Common.Ada_Dotted_Name
+                          | Libadalang.Common.Ada_Call_Expr
+         loop
+            declare
+               Prefix : constant Libadalang.Analysis.Name :=
+                 (if Name.Kind = Libadalang.Common.Ada_Dotted_Name
+                  then Name.As_Dotted_Name.F_Prefix
+                  else Name.As_Call_Expr.F_Name);
+            begin
+               if Is_Access_Value (Prefix) then
+                  return Libadalang.Analysis.No_Basic_Decl;
+               end if;
+               Name := Libadalang.Analysis.Ada_Node (Prefix);
+            end;
+         end loop;
+         if Name.Kind /= Libadalang.Common.Ada_Identifier then
+            return Libadalang.Analysis.No_Basic_Decl;
+         end if;
+         Result := Name.As_Name.P_Referenced_Decl
+           (Imprecise_Fallback => True);
+      end loop;
+      return Libadalang.Analysis.No_Basic_Decl;
+   exception
+      when others =>
+         return Libadalang.Analysis.No_Basic_Decl;
+   end Named_Object;
+
+   --  Whether Is_Read holds for a declaration in Subprogram, other than
+   --  Decl, that names Object or a part of it: Object itself, or a
+   --  renaming.
+   function Some_Other_Name
+     (Decl       : Libadalang.Analysis.Basic_Decl;
+      Object     : Libadalang.Analysis.Basic_Decl;
+      Subprogram : Libadalang.Analysis.Subp_Body;
+      Is_Read    : not null access function
+        (Name : Libadalang.Analysis.Basic_Decl) return Boolean)
+      return Boolean
+   is
+      function Read_In (Node : Libadalang.Analysis.Ada_Node'Class)
+        return Boolean is
+      begin
+         if Libadalang.Analysis.Is_Null (Node) then
+            return False;
+         elsif Node.Kind = Libadalang.Common.Ada_Object_Decl
+           and then Node.As_Basic_Decl /= Decl
+           and then
+             (Node.As_Basic_Decl = Object
+              or else
+                (not Libadalang.Analysis.Is_Null
+                       (Node.As_Object_Decl.F_Renaming_Clause)
+                 and then Named_Object (Node.As_Basic_Decl) = Object))
+           and then Is_Read (Node.As_Basic_Decl)
+         then
+            return True;
+         end if;
+         return (for some Child of Node.Children => Read_In (Child));
+      end Read_In;
+   begin
+      return Read_In (Subprogram.F_Decls)
+        or else Read_In (Subprogram.F_Stmts);
+   end Some_Other_Name;
+
    procedure Analyze_Statement_List  --  adalang-analyzer: ignore Cyclomatic_Complexity
      (Unit : Libadalang.Analysis.Analysis_Unit;
       List : Libadalang.Analysis.Ada_Node'Class)
@@ -1263,6 +1366,38 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                               end loop;
                               return False;
                            end Read_By_Handler;
+
+                           --  Whether a statement up to the overwriting
+                           --  one reads the value under another name than
+                           --  Decl's ("Hi := 1; Total := P (1); Hi := 2;",
+                           --  Hi renaming P (1); FP-223). When the object
+                           --  Decl renames a part of is not known, any
+                           --  statement in between may.
+                           function Read_Meanwhile_Under_Other_Name
+                             return Boolean
+                           is
+                              Object : constant
+                                Libadalang.Analysis.Basic_Decl :=
+                                  Named_Object (Decl);
+
+                              function Is_Read
+                                (Name : Libadalang.Analysis.Basic_Decl)
+                                 return Boolean is
+                                (for some J in I + 1 .. Overwrite =>
+                                   Data_Flow.Reads_Declaration
+                                     (List.Child (J), Name));
+                           begin
+                              if Libadalang.Analysis.Is_Null (Subprogram)
+                                or else Decl.Kind /=
+                                  Libadalang.Common.Ada_Object_Decl
+                              then
+                                 return False;
+                              elsif Libadalang.Analysis.Is_Null (Object) then
+                                 return Overwrite > I + 1;
+                              end if;
+                              return Some_Other_Name
+                                (Decl, Object, Subprogram, Is_Read'Access);
+                           end Read_Meanwhile_Under_Other_Name;
                         begin
                            for J in I + 1 .. List.Children_Count loop
                               declare
@@ -1312,6 +1447,7 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                                 and then Runs_Body_Of_Owner)
                              and then not Read_By_Program_Code
                              and then not Read_By_Handler
+                             and then not Read_Meanwhile_Under_Other_Name
                            then
                               Report_Rule_Violation
                                 (Unit, Stmt, Overwritten_Assignment,
@@ -1374,6 +1510,36 @@ package body Adalang_Analyzer.Checks.Control_Flow is
       when others =>
          return True;
    end Read_In_Enclosing_Loop;
+
+   --  Whether the value Site stores into Decl, an object of Subprogram,
+   --  can be read under another name than Decl's: when Decl renames a part
+   --  of an object, by the name of that object or of another renaming of
+   --  it ("Hi : Unsigned_32 renames P (1); ... Hi := 1; return P;",
+   --  SweetAda's LLutils), and when it does not, by a renaming of it. An
+   --  object reached through an access value, or one that is not local, is
+   --  read by code that is not looked at here ("P : Timer_Access renames
+   --  Timers.all; ... P := T;"; FP-223).
+   function Read_Under_Other_Name
+     (Decl       : Libadalang.Analysis.Basic_Decl;
+      Subprogram : Libadalang.Analysis.Subp_Body;
+      Site       : Libadalang.Analysis.Ada_Node'Class) return Boolean
+   is
+      Object : constant Libadalang.Analysis.Basic_Decl :=
+        Named_Object (Decl);
+
+      function Is_Read
+        (Name : Libadalang.Analysis.Basic_Decl) return Boolean is
+        (Data_Flow.Has_Read_After_Node (Subprogram.F_Stmts, Name, Site)
+         or else Read_In_Enclosing_Loop (Name, Site)
+         or else Read_By_Nested_Body (Name, Subprogram, Site));
+   begin
+      return Libadalang.Analysis.Is_Null (Object)
+        or else not Is_Local_To_Subprogram (Object, Subprogram)
+        or else Some_Other_Name (Decl, Object, Subprogram, Is_Read'Access);
+   exception
+      when others =>
+         return True;
+   end Read_Under_Other_Name;
 
    function Is_Object_Renaming_Name
      (Node : Libadalang.Analysis.Ada_Node'Class) return Boolean
@@ -1498,6 +1664,7 @@ package body Adalang_Analyzer.Checks.Control_Flow is
               and then not Data_Flow.Has_Read_After
                 (Subprogram.F_Stmts, Decl, Stmt)
               and then not Read_By_Nested_Body (Decl, Subprogram, Stmt)
+              and then not Read_Under_Other_Name (Decl, Subprogram, Stmt)
             then
                Report_Rule_Violation
                  (Unit, Stmt, Dead_Store,
@@ -3240,6 +3407,8 @@ package body Adalang_Analyzer.Checks.Control_Flow is
                                (Subprogram.F_Stmts, Decl, Stmt)
                              and then not Read_In_Enclosing_Loop (Decl, Stmt)
                              and then not Read_By_Nested_Body
+                               (Decl, Subprogram, Stmt)
+                             and then not Read_Under_Other_Name
                                (Decl, Subprogram, Stmt)
                              and then not Callee_Has_Inspection_Point
                                (Call.As_Call_Expr)

@@ -1987,4 +1987,55 @@ package body Adalang_Analyzer.Checks.Data_Flow is
          return False;
    end Is_Externally_Observable;
 
+   function Is_Declared_Unreferenced
+     (Decl : Libadalang.Analysis.Basic_Decl'Class) return Boolean
+   is
+      --  Whether the pragma Item names an object of Decl.
+      function Names_Object
+        (Item : Libadalang.Analysis.Pragma_Node) return Boolean is
+      begin
+         for Arg of Item.F_Args loop
+            for Name of Decl.P_Defining_Names loop
+               if Canonical_Text (Arg.As_Pragma_Argument_Assoc.F_Expr) =
+                 Canonical_Text (Name)
+               then
+                  return True;
+               end if;
+            end loop;
+         end loop;
+         return False;
+      end Names_Object;
+
+      Aspects : constant Libadalang.Analysis.Aspect_Spec := Decl.F_Aspects;
+      Item    : Libadalang.Analysis.Ada_Node;
+   begin
+      if not Libadalang.Analysis.Is_Null (Aspects) then
+         for Assoc of Aspects.F_Aspect_Assocs loop
+            if Canonical_Text (Assoc.F_Id) in "unreferenced" | "unused"
+              and then
+                (Libadalang.Analysis.Is_Null (Assoc.F_Expr)
+                 or else Canonical_Text (Assoc.F_Expr) = "true")
+            then
+               return True;
+            end if;
+         end loop;
+      end if;
+
+      Item := Decl.Next_Sibling;
+      while not Libadalang.Analysis.Is_Null (Item) loop
+         if Item.Kind = Libadalang.Common.Ada_Pragma_Node
+           and then Canonical_Text (Item.As_Pragma_Node.F_Id) in
+             "unreferenced" | "unused"
+           and then Names_Object (Item.As_Pragma_Node)
+         then
+            return True;
+         end if;
+         Item := Item.Next_Sibling;
+      end loop;
+      return False;
+   exception
+      when others =>
+         return False;
+   end Is_Declared_Unreferenced;
+
 end Adalang_Analyzer.Checks.Data_Flow;

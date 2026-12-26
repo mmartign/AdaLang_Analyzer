@@ -1644,6 +1644,13 @@ package body Adalang_Analyzer.SPARK_Readiness is
    begin
       if Libadalang.Analysis.Is_Null (Node) then
          return False;
+      elsif Is_Attribute_Out_Argument (Node)
+        and then Same_Parameter (Node, Param, Name)
+      then
+         --  Wherever it is written: "Asm ("...", Outputs =>
+         --  Unsigned_64'Asm_Output ("=r", Flags));" stores into Flags,
+         --  and Asm has no formal to tell it by (FP-225).
+         return True;
       elsif Node.Kind in Libadalang.Common.Ada_Bin_Op_Range
         and then Node.As_Bin_Op.F_Op in Libadalang.Common.Ada_Op_And_Then
                                       | Libadalang.Common.Ada_Op_Or_Else
