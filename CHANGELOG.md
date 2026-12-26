@@ -7,6 +7,26 @@ and versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.20.3] - 2026-12-26
+
+Corrections only, all from running the analyzer on
+[SweetAda](https://github.com/gabriele-galeotti/SweetAda), for six of its
+targets: four kinds of false finding, and checks that `--verify` left out
+of its report.
+
+What to expect: on the ten corpora, with every preset (run of
+2026-12-26), every obligation has the verdict it had with 1.20.2, so the
+gap ledger stays at 12,388 of the 15,043 checks GNATprove proves (82.4%).
+Two obligations come, both unsupported, in AWS (FP-227). 12 findings go,
+all false, and none comes: `Unused_Variable` 9 (AWS 7,
+Ada_Drivers_Library 2), `Unused_With_Clause` 2 in AWS and `Dead_Store` 1
+in libkeccak. The SPARK testsuite gives the same report. On SweetAda 25
+findings go, counted once for the six targets, and two unsupported
+obligations come for each. On the other repositories we sweep (24 on
+GitHub, coreboot's libgfxinit and libhwbase, Ironclad, adacovex, adi2 and
+aclida) no obligation changes and 27 findings go (`Dead_Store` 14,
+`Unused_With_Clause` 9, `Uninitialized_Output` 4), all false; none comes.
+
 ### Fixed
 
 - `Dead_Store` and `Overwritten_Assignment` follow a renaming of a part of
